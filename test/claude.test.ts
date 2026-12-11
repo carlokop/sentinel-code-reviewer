@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { classifyResult } from "../src/claude/adapter.js";
+import { PassError, planPass, runWithFallback } from "../src/claude/fallback.js";
+
+const good = { is_error: false, structured_output: { summary: "ok", findings: [{ file: "a", line: 2, severity: "low", title: "t", body: "b" }] }, total_cost_usd: 0.1 };
+const type = { model: "fable", effort: "medium" as const, fallback: { model: "opus", effort: "high" as const } };
+const okOut = { ok: true as const, output: { summary: "s", findings: [], questions: [], limitations: [] } };
+
+describe("classifyResult", () => {
+  it("accepts structured output", () => expect(classifyResult(good)).toMatchObject({ ok: true }));
+  it("detects limit, refusal and other errors", () => {
+    expect(classifyResult({ is_error: true, api_error_status: 429 })).toMatchObject({ ok: false, reason: "limit" });
+    expect(classifyResult({ is_error: true, result: "Claude usage limit reached" })).toMatchObject({ reason: "limit" });
+    expect(classifyResult({ is_error: false, stop_reason: "refusal" })).toMatchObject({ reason: "refusal" });
+    expect(classifyResult({ is_error: false, safety_stops: 1 })).toMatchObject({ reason: "refusal" });
+    expect(classifyResult({ is_error: true, subtype: "success", api_error_status: 404, api_error_type: "not_found_error" })).toMatchObject({ reason: "other" });
+  });
+  it("carries questions, limitations and status; defaults them when absent", () => {
+    const r: any = classifyResult({ is_error: false, structured_output: { summary: "s", findings: [{ file: "a", line: 1, severity: "low", title: "t", body: "b", status: "open" }], questions: ["q"], limitations: ["l"] } });
+    expect(r.output).toMatchObject({ questions: ["q"], limitations: ["l"], findings: [{ status: "open" }] });
+    expect((classifyResult(good) as any).output).toMatchObject({ questions: [], limitations: [] });
+    expect(classifyResult({ is_error: false, structured_output: { summary: "s", findings: [], questions: [1] } })).toMatchObject({ ok: false });
+  });
+  it("rejects malformed output", () => {
+    expect(classifyResult({ is_error: false, structured_output: { summary: "x" } })).toMatchObject({ ok: false, reason: "other" });
+    expect(classifyResult({ is_error: false, structured_output: { summary: "x", findings: [{ file: "a", line: 1, severity: "bogus", title: "t", body: "b" }] } })).toMatchObject({ ok: false });
+    expect(classifyResult(null)).toMatchObject({ ok: false });
+  });
+});
+
+describe("planPass", () => {
+  it("uses type defaults with fallback", () => {
+    expect(planPass(type, undefined, {})).toEqual({ primary: { model: "fable", effort: "medium" }, fallback: { model: "opus", effort: "high" } });
+  });
+  it("lets an effort-only override keep the fallback, but a model override drops it", () => {
+    expect(planPass(type, undefined, { effort: "high" }).fallback).toBeDefined();
+    expect(planPass(type, undefined, { model: "sonnet" })).toEqual({ primary: { model: "sonnet", effort: "medium" } });
+  });
+  it("skill settings beat the type; a model override beats the skill", () => {
+    const skill: any = { model: "haiku", effort: "low" };
+    expect(planPass(type, skill, {})).toEqual({ primary: { model: "haiku", effort: "low" } });
+    expect(planPass(type, skill, { model: "sonnet", effort: "max" }).primary).toEqual({ model: "sonnet", effort: "max" });
+  });
+});
+
+describe("runWithFallback", () => {
+  const plan = planPass(type, undefined, {});
+  it("falls back once on limit/refusal and remembers it for later passes", async () => {
+    const calls: string[] = [];
+    const locked = new Set<string>();
+    const run = async (s: any) => { calls.push(s.model); return s.model === "fable" ? { ok: false as const, reason: "limit" as const, detail: "x" } : okOut; };
+    expect(await runWithFallback(plan, locked, run)).toMatchObject({ used: { model: "opus" }, fellBack: "limit" });
+    await runWithFallback(plan, locked, run);
+    expect(calls).toEqual(["fable", "opus", "opus"]);
+  });
+  it("does not fall back on timeouts or other errors", async () => {
+    const run = async () => ({ ok: false as const, reason: "other" as const, detail: "boom" });
+    await expect(runWithFallback(plan, new Set(), run)).rejects.toBeInstanceOf(PassError);
+  });
+  it("fails when there is no fallback", async () => {
+    const run = async () => ({ ok: false as const, reason: "refusal" as const, detail: "no" });
+    await expect(runWithFallback(planPass(type, undefined, { model: "sonnet" }), new Set(), run)).rejects.toMatchObject({ reason: "refusal" });
+  });
+});

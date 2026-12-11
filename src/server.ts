@@ -1,0 +1,97 @@
+import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import Fastify from "fastify";
+import { loadAgents } from "./config/agents.js";
+import { loadSkills } from "./config/skills.js";
+import { createGithubClient } from "./github/client.js";
+import { JobStore } from "./queue/db.js";
+import { Worker } from "./queue/worker.js";
+import { runJob } from "./review/job.js";
+import { decide } from "./webhook/decide.js";
+import { verifySignature } from "./webhook/signature.js";
+
+const env = (k: string, d?: string) => {
+  const v = process.env[k] ?? d;
+  if (v === undefined) throw new Error(`env ${k} ontbreekt`);
+  return v;
+};
+/** Secrets come from Docker secret files (<NAME>_FILE) or, for local dev, plain env. */
+const secret = (k: string) => {
+  const f = process.env[`${k}_FILE`];
+  return f ? readFileSync(f, "utf8").trim() : env(k);
+};
+
+const configDir = env("CONFIG_DIR", "/config");
+const agents = loadAgents(join(configDir, "AGENTS.md"));
+const skills = loadSkills(join(configDir, "skills"), agents);
+const prompts = {
+  code: readFileSync(join(configDir, "prompts", "code.md"), "utf8"),
+  security: readFileSync(join(configDir, "prompts", "security.md"), "utf8"),
+};
+const slug = env("APP_SLUG");
+const botLogin = `${slug}[bot]`;
+const allowlist = env("ALLOWED_USERS").split(",").map((s) => s.trim()).filter(Boolean);
+if (!allowlist.length) throw new Error("ALLOWED_USERS is leeg");
+const webhookSecret = secret("WEBHOOK_SECRET");
+const gh = createGithubClient(env("APP_ID"), secret("APP_PRIVATE_KEY"));
+const store = new JobStore(env("DB_PATH", "/data/sentinel.db"));
+// Werkmappen van een eerder, hard gestopt proces opruimen.
+const workDir = env("WORK_DIR", "/work");
+try { for (const n of readdirSync(workDir)) if (n.startsWith("job-")) rmSync(join(workDir, n), { recursive: true, force: true }); } catch { /* geen werkmap */ }
+const log = (m: string) => console.log(JSON.stringify({ t: new Date().toISOString(), m }));
+
+const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
+  runJob(job, {
+    gh, agents, skills, prompts, botLogin, log, reactionOf: (id) => store.reactionOf(id),
+    workDir: env("WORK_DIR", "/work"),
+    runner: { bin: env("CLAUDE_BIN", "claude"), oauthToken: secret("CLAUDE_CODE_OAUTH_TOKEN"), homeDir: "" },
+  }), log);
+
+// Startup: jobs that were running died with the old process; queued ones continue.
+for (const j of store.failRunning())
+  gh.comment(j.installation, j.repo, j.pr, "Sentinel: de service is herstart tijdens deze review; vraag het opnieuw.").catch(() => {});
+store.pruneDeliveries(7 * 86_400_000);
+store.prune(30 * 86_400_000);
+
+const app = Fastify({ bodyLimit: 1_000_000, logger: false });
+app.removeAllContentTypeParsers();
+app.addContentTypeParser("application/json", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
+
+app.get("/healthz", async () => ({ ok: true }));
+
+app.post("/webhooks/github", async (req, reply) => {
+  const raw = req.body as Buffer;
+  if (!Buffer.isBuffer(raw) || !verifySignature(webhookSecret, raw, req.headers["x-hub-signature-256"] as string | undefined))
+    return reply.code(401).send();
+  const delivery = String(req.headers["x-github-delivery"] ?? "");
+  if (!delivery || !store.markDelivery(delivery)) return reply.code(202).send();
+  reply.code(202).send();
+  // Asynchronous from here on; never log payloads or tokens.
+  void (async () => {
+    try {
+      const d = decide(String(req.headers["x-github-event"]), JSON.parse(raw.toString("utf8")), {
+        botName: slug, allowlist, aliases: Object.keys(agents.models),
+      });
+      if (d.kind === "reply") return await gh.comment(d.installation, d.repo, d.pr, d.text);
+      if (d.kind !== "enqueue") return;
+      const id = store.enqueue({
+        repo: d.repo, pr: d.pr, installation: d.installation, type: d.command.type,
+        modelAlias: d.command.modelAlias ?? null, effort: d.command.effort ?? null,
+        commentId: d.commentId, commentKind: d.commentKind,
+      });
+      if (id === null) return;
+      const rid = await gh.react(d.installation, d.repo, d.commentKind, d.commentId).catch(() => null);
+      store.setReaction(id, rid);
+      // The job may already have finished before the reaction existed: clean it up ourselves.
+      const st = store.statusOf(id);
+      if (rid && (st === "done" || st === "failed")) await gh.unreact(d.installation, d.repo, d.commentKind, d.commentId, rid).catch(() => {});
+      worker.kick();
+    } catch (e) {
+      log(`webhook-verwerking mislukt: ${e instanceof Error ? e.message : "onbekend"}`);
+    }
+  })();
+});
+
+worker.kick();
+await app.listen({ host: "0.0.0.0", port: Number(env("PORT", "8080")) });
+log(`sentinel luistert; skills=${skills.map((s) => s.name).join(",") || "-"}`);
