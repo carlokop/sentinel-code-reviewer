@@ -1,13 +1,15 @@
 # Sentinel-review stap 7: Skills
 
-Besluit: **OPMERKINGEN** · P0: 0 · P1: 0 · P2: 1 · P3: 7 (het rapport zelf telt 6; hier staan er 7 uitgeschreven)
+Besluit: **OPMERKINGEN** · P0: 0 · P1: 0 · P2: 1 → herzien naar P3 (zie correctie hieronder) · P3: 7 (het rapport zelf telt 6; hier staan er 7 uitgeschreven)
 Bereik: `config/skills/{secrets-detectie,dependency-audit,rls-isolation-reviewer,design-drift}/SKILL.md` op HEAD c86b705 (toegevoegd in 7bf7f22, daarna niet gewijzigd). Geen diff. Vergeleken met de Sentinel-plugin-originelen, `AGENTS.md`, `prompts/`, `OUTPUT_SCHEMA`, `planPass`, `job.ts`.
 Verificatie: vitest config 7/7, gitleaks schoon (geen letterlijke secrets in de skills), `matchesGlob` nagemeten op 10 paden. CI ontbreekt. Niet uitgevoerd: modelrun met de skills (gedrag beredeneerd, niet aangetoond).
 (Rapport door Sentinel, ingekort en weggeschreven door de hoofdsessie.)
 
 Frontmatter klopt met README en test; ernst en `status` passen op `OUTPUT_SCHEMA` (`adapter.ts:19,23`). Afbakening is goed: dependency-audit zegt dat hij geen CVE's kan opzoeken en geeft een vaste limitation (`SKILL.md:33`); rls zegt dat de tests niet zijn gedraaid (`:15`).
 
-## P2
+> **Correctie (door de eigenaar aangewezen):** de skill gaat over Postgres **Row Level Security**, niet over tenantisolatie in het algemeen. De RLS-kern (policies, `ENABLE/FORCE ROW LEVEL SECURITY`, `WITH CHECK`, views, rollen/`BYPASSRLS`; controles A en B) staat in SQL en migraties en wordt door de `paths` wél gedekt; mijn voorbeelden `prisma/schema.prisma` en `drizzle/schema.ts` waren zwak, want policies staan in migraties. Wat de `paths` niet dekten is de applicatiecode die de RLS-context zet (controles C en E: `SET LOCAL`/`set_config(..., true)` per transactie, context uit de geverifieerde identiteit, jobs). Dat is een kleiner gat, dus **P3** in plaats van P2. Opgelost: de `paths` zijn uitgebreid met `**/*[Tt]enant*`, `**/*[Mm]iddleware*`, `**/*[Ii]nterceptor*`, `**/*[Jj]ob*` en de bijbehorende mappen.
+
+## P2 (herzien naar P3, zie correctie)
 **rls-`paths` dekken de beloofde controles C, D en E niet** — `rls-isolation-reviewer/SKILL.md:5-11`. De skill toetst tenantcontext uit body/header, IDOR, use cases, jobs en exports (`:40-53`), de gate kijkt alleen naar SQL, migraties, `*Repository*`, `*DbContext*`, `db/`. Nagemeten `false` voor `src/users/user.repository.ts` (hoofdlettergevoelig), `prisma/schema.prisma`, `src/drizzle/schema.ts`, `src/tenant/tenant-context.ts`, `src/Controllers/OrdersController.cs`, `src/jobs/export.ts`, `src/database/queries.ts`. Een PR die in een controller de tenant-id uit de request-body haalt laat de skill niet draaien, terwijl `security.md:1` de basis-pass vertelt dat tenantisolatie "aparte passes" zijn. Beschermt nog: `security.md:13` (IDOR). Fix: paths verruimen (`**/*[Rr]epositor*`, `**/*.prisma`, `**/*[Tt]enant*`, `**/*[Cc]ontroller*`, `**/jobs/**`) of zonder `paths` met eigen "niet van toepassing" (`:17`); `config.test.ts:265` aanpassen (OV-9).
 
 ## P3
