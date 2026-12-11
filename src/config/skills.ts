@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { ReviewType } from "../types.js";
+import { globMatch } from "./glob.js";
 import { isEffort, resolveRef, splitFrontmatter, type AgentConfig, type ModelRef } from "./agents.js";
 
 export interface Skill {
@@ -17,7 +18,7 @@ export interface Skill {
 /** A skill without `paths` always runs; otherwise only if any changed file matches one of the globs. */
 export function skillApplies(skill: Pick<Skill, "paths">, changedFiles: string[]): boolean {
   if (!skill.paths?.length) return true;
-  return changedFiles.some((f) => skill.paths!.some((g) => matchesGlob(f, g)));
+  return changedFiles.some((f) => skill.paths!.some((g) => globMatch(f, g)));
 }
 
 export function parseSkill(text: string, models: Record<string, string>, dir: string): Skill {
@@ -30,7 +31,7 @@ export function parseSkill(text: string, models: Record<string, string>, dir: st
     throw new Error(`${where}: 'types' moet een lijst van code en/of security zijn`);
   const skill: Skill = { name: data.name, description: data.description, types: types as ReviewType[], body: body.trim() };
   if (data.model !== undefined) {
-    const id = models[data.model as string];
+    const id = typeof data.model === "string" && Object.hasOwn(models, data.model) ? models[data.model] : undefined;
     if (!id) throw new Error(`${where}: onbekend model-alias '${data.model}'`);
     skill.model = id;
   }
@@ -52,9 +53,12 @@ export function loadSkills(dir: string, cfg: AgentConfig): Skill[] {
   if (!existsSync(dir)) return [];
   const skills: Skill[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+    if (entry.name.startsWith(".")) continue;
+    let isDir = false;
+    try { isDir = statSync(join(dir, entry.name)).isDirectory(); } catch { /* kapotte symlink */ }
+    if (!isDir) continue;
     const file = join(dir, entry.name, "SKILL.md");
-    if (!existsSync(file)) continue;
+    if (!existsSync(file)) throw new Error(`skill ${entry.name}: SKILL.md ontbreekt (typfout in de bestandsnaam?)`);
     skills.push(parseSkill(readFileSync(file, "utf8"), cfg.models, entry.name));
   }
   const names = new Set<string>();

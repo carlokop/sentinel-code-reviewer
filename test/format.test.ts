@@ -80,3 +80,18 @@ describe("marker forgery", () => {
     expect(safePath(`${FORGED}\`@x`)).not.toMatch(/<!--|`|@x/);
   });
 });
+
+describe("body size", () => {
+  const base = { type: "code" as const, head: "c".repeat(40), base: "b".repeat(40), verdict: "changes" as const, summary: "S", diffLines: parseDiffLines(patch), maxInline: 30, passes: [{ name: "basis", model: "m", effort: "medium" }], notes: [] as string[], excluded: [] as string[] };
+  it("stays below the GitHub limit, says what was left out and keeps the marker", () => {
+    const many = Array.from({ length: 60 }, (_, i) => f({ line: 100 + i, title: `T${i}`, body: "x".repeat(4000) }));
+    const r = buildReview({ ...base, findings: many });
+    expect(r.body.length).toBeLessThan(65_000);
+    expect(r.body).toMatch(/niet getoond/);
+    expect(parseMarker(r.body)).toMatchObject({ verdict: "changes", sha: base.head });
+  });
+  it("does not cut anything from a normal review", () => {
+    const r = buildReview({ ...base, findings: [f({ line: 99 })] });
+    expect(r.body).not.toMatch(/niet getoond/);
+  });
+});

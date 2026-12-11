@@ -1,8 +1,8 @@
-import { matchesGlob } from "node:path";
+import { globMatch } from "../config/glob.js";
 import { DEPENDENCY_GLOBS, isTruncated } from "./context.js";
 
 /** Lockfiles are left out of diff.patch on purpose: dependencies.patch covers them, so they are not a gap. */
-const coveredByDependencies = (file: string) => DEPENDENCY_GLOBS.some((g) => matchesGlob(file, g.includes("/") ? g : `**/${g}`) || matchesGlob(file, g));
+const coveredByDependencies = (file: string) => DEPENDENCY_GLOBS.some((g) => globMatch(file, g.includes("/") ? g : `**/${g}`));
 
 /**
  * What the service itself knows was not (fully) reviewed. Added to the model's own limitations,

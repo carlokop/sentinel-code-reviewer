@@ -90,5 +90,21 @@ app.post("/webhooks/github", async (req, reply) => {
 });
 
 worker.kick();
+
+// docker stop: stop accepting, give running jobs a short while, then exit (whatever still runs is failed on the next start).
+let stopping = false;
+for (const sig of ["SIGTERM", "SIGINT"] as const)
+  process.on(sig, () => {
+    if (stopping) return;
+    stopping = true;
+    log(`${sig}: afsluiten`);
+    void (async () => {
+      await app.close().catch(() => {});
+      await Promise.race([worker.drain(), new Promise((r) => setTimeout(r, 20_000))]);
+      store.db.close();
+      process.exit(0);
+    })();
+  });
+
 await app.listen({ host: "0.0.0.0", port: Number(env("PORT", "8080")) });
 log(`sentinel luistert; skills=${skills.map((s) => s.name).join(",") || "-"}`);

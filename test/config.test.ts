@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseAgents } from "../src/config/agents.js";
 import { parseSkill } from "../src/config/skills.js";
 
@@ -85,5 +87,47 @@ describe("shipped skills", () => {
   it("rejects bad paths", () => {
     expect(() => parseSkill("---\nname: a\ndescription: d\ntypes: [code]\npaths: []\n---\nx", real.models, "a")).toThrow(/paths/);
     expect(() => parseSkill("---\nname: a\ndescription: d\ntypes: [code]\npaths: 3\n---\nx", real.models, "a")).toThrow(/paths/);
+  });
+});
+
+describe("config validation", () => {
+  const withLimits = (limits: string) => `---\nmodels: {a: m1}\ntypes:\n  code: {model: a, effort: medium}\n  security: {model: a, effort: medium}\nlimits:\n${limits}\n---\nbody`;
+  it("accepts valid limits and keeps the defaults for what is not set", () => {
+    const c = parseAgents(withLimits("  maxFiles: 10"));
+    expect(c.limits.maxFiles).toBe(10);
+    expect(c.limits.maxDiffBytes).toBeGreaterThan(0);
+  });
+  it("rejects limits that would silently switch a safeguard off", () => {
+    for (const l of ['  jobTimeoutMs: "15m"', "  maxDiffBytes: -1", "  maxFiles: 0", "  maxInlineComments: 1.5", '  excludeGlobs: "dist/**"', "  excludeGlobs: [1]", "  maxFile: 10"])
+      expect(() => parseAgents(withLimits(l)), l).toThrow(/limits/);
+  });
+  it("rejects alias names that cannot be used or would be shadowed", () => {
+    const t = (alias: string) => `---\nmodels: {${alias}: m1}\ntypes:\n  code: {model: ${alias}, effort: medium}\n  security: {model: ${alias}, effort: medium}\n---\nbody`;
+    expect(() => parseAgents(t("opus_55"))).not.toThrow();
+    for (const bad of ["Opus", "high", "max"]) expect(() => parseAgents(t(bad)), bad).toThrow(/alias/);
+  });
+  it("does not resolve a prototype property as a model alias", () => {
+    expect(() => parseAgents(`---\nmodels: {a: m1}\ntypes:\n  code: {model: toString, effort: medium}\n  security: {model: a, effort: medium}\n---\nbody`)).toThrow(/alias/);
+    expect(() => parseSkill("---\nname: a\ndescription: d\ntypes: [code]\nmodel: constructor\n---\nx", real.models, "a")).toThrow(/alias/);
+  });
+});
+
+describe("loadSkills strictness", () => {
+  const skill = (name: string) => `---\nname: ${name}\ndescription: d\ntypes: [code]\n---\nDoe iets.`;
+  const mk = () => mkdtempSync(join(tmpdir(), "skills-"));
+  it("fails on a skill directory without SKILL.md, e.g. a typo in the file name", () => {
+    const d = mk();
+    mkdirSync(join(d, "oops"));
+    writeFileSync(join(d, "oops", "skill.md"), skill("oops"));
+    expect(() => loadSkills(d, real)).toThrow(/SKILL\.md/);
+  });
+  it("follows a symlinked skill directory and ignores dot directories and plain files", () => {
+    const d = mk(), elsewhere = mk();
+    mkdirSync(join(elsewhere, "linked"));
+    writeFileSync(join(elsewhere, "linked", "SKILL.md"), skill("linked"));
+    symlinkSync(join(elsewhere, "linked"), join(d, "linked"));
+    mkdirSync(join(d, ".git"));
+    writeFileSync(join(d, "README.md"), "x");
+    expect(loadSkills(d, real).map((s) => s.name)).toEqual(["linked"]);
   });
 });

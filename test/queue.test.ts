@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { JobStore } from "../src/queue/db.js";
+import { Worker } from "../src/queue/worker.js";
 
 const job = (o: any = {}) => ({ repo: "o/r", pr: 1, installation: 9, type: "code" as const, modelAlias: null, effort: null, commentId: 5, commentKind: "issue" as const, ...o });
 
@@ -41,5 +42,74 @@ describe("JobStore", () => {
     s.claim();
     expect(s.failRunning()).toHaveLength(1);
     expect(s.claim()).toMatchObject({ pr: 2 });
+  });
+});
+
+describe("JobStore housekeeping and dedupe key", () => {
+  it("keeps recent deliveries when pruning, so a replay is still refused", () => {
+    const s = new JobStore(":memory:");
+    s.markDelivery("old", 1000);
+    s.markDelivery("new", 9000);
+    s.pruneDeliveries(5000, 10_000);
+    expect(s.markDelivery("new")).toBe(false);
+    expect(s.markDelivery("old")).toBe(true);
+  });
+  it("prunes only finished jobs that are old enough", () => {
+    const s = new JobStore(":memory:");
+    const done = s.enqueue(job({ pr: 1 }), 1000)!;
+    s.enqueue(job({ pr: 2 }), 1000); // queued, old
+    const running = s.enqueue(job({ pr: 3 }), 1000)!;
+    s.enqueue(job({ pr: 4 }), 9000);
+    s.claim(); s.finish(done, "done"); // pr 1
+    s.claim(); // pr 2 running now
+    s.prune(5000, 10_000);
+    const ids = (s.db.prepare("SELECT id FROM jobs ORDER BY id").all() as any[]).map((r) => r.id);
+    expect(ids).not.toContain(done);
+    expect(ids).toContain(running); // queued or running jobs are never pruned
+    expect(ids).toHaveLength(3);
+  });
+  it("treats another repo or another effort as a different job", () => {
+    const s = new JobStore(":memory:");
+    expect(s.enqueue(job())).not.toBeNull();
+    expect(s.enqueue(job({ repo: "o/other" }))).not.toBeNull();
+    expect(s.enqueue(job({ effort: "high" }))).not.toBeNull();
+    expect(s.enqueue(job({ effort: "high" }))).toBeNull();
+  });
+});
+
+describe("Worker", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  it("marks a failing job failed with its message and carries on with the next", async () => {
+    const s = new JobStore(":memory:");
+    const a = s.enqueue(job({ pr: 1 }))!;
+    const b = s.enqueue(job({ pr: 2 }))!;
+    const logs: string[] = [];
+    const w = new Worker(s, 1, async (j) => { if (j.pr === 1) throw new Error("kapot"); }, (m) => logs.push(m));
+    w.kick();
+    await settle();
+    expect(s.statusOf(a)).toBe("failed");
+    expect((s.db.prepare("SELECT error FROM jobs WHERE id=?").get(a) as any).error).toBe("kapot");
+    expect(s.statusOf(b)).toBe("done");
+    expect(logs.join()).toMatch(/kapot/);
+  });
+  it("never runs more jobs at once than the concurrency", async () => {
+    const s = new JobStore(":memory:");
+    for (let pr = 1; pr <= 4; pr++) s.enqueue(job({ pr }));
+    let now = 0, max = 0;
+    const w = new Worker(s, 2, async () => { now++; max = Math.max(max, now); await new Promise((r) => setTimeout(r, 10)); now--; });
+    w.kick(); w.kick();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(max).toBe(2);
+    expect(s.statusOf(4)).toBe("done");
+  });
+  it("waits for running jobs on drain", async () => {
+    const s = new JobStore(":memory:");
+    const id = s.enqueue(job())!;
+    let finished = false;
+    const w = new Worker(s, 1, async () => { await new Promise((r) => setTimeout(r, 50)); finished = true; });
+    w.kick();
+    await w.drain();
+    expect(finished).toBe(true);
+    expect(s.statusOf(id)).toBe("done");
   });
 });
