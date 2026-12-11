@@ -47,11 +47,11 @@ export async function normFiles(git: Git, baseRef = "refs/remotes/origin/base"):
 
 /** Per-commit patches (so a secret removed in a later commit is still visible). */
 export async function commitsPatch(git: Git, spec: string, excludeGlobs: string[]): Promise<string> {
-  return capText(await git.git("log", "-p", "--no-color", "--format=commit %H%n%an: %s", spec, "--", ".", ...excludePathspecs(excludeGlobs)));
+  return capText(await git.git("log", "-p", "--no-color", "--no-textconv", "--diff-merges=first-parent", "--format=commit %H%n%an: %s", spec, "--", ".", ...excludePathspecs(excludeGlobs)));
 }
 
 /** Diff of manifests and lockfiles only. */
 export async function dependenciesPatch(git: Git, spec: string): Promise<string> {
   const only = DEPENDENCY_GLOBS.map((g) => `:(glob)${g.includes("/") ? g : `**/${g}`}`);
-  return capText(await git.git("diff", "--no-color", spec, "--", ...only), 500_000);
+  return capText(await git.git("diff", "--no-color", "--no-textconv", spec, "--", ...only), 500_000);
 }

@@ -66,9 +66,13 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const pull = await gh.getPull(job.installation, job.repo, job.pr);
   if (pull.state !== "open") return say("Sentinel: deze pull request is gesloten; er wordt niet gereviewd.");
 
-  const repoDir = join(dir, "repo");
-  await mkdir(repoDir);
-  const git = new Git(repoDir, await gh.token(job.installation));
+  // Claude only sees `ws` (repo/ and context/). Its HOME and git's HOME live next to it, outside what it can read.
+  const ws = join(dir, "ws");
+  const repoDir = join(ws, "repo");
+  await mkdir(repoDir, { recursive: true });
+  const gitHome = join(dir, "githome");
+  await mkdir(gitHome);
+  const git = new Git(repoDir, await gh.token(job.installation), { home: gitHome });
   await checkoutPull(git, `https://github.com/${job.repo}.git`, pull.baseRef, job.pr, pull.headSha);
   const head = pull.headSha;
   const mergeBase = (await git.git("merge-base", "refs/remotes/origin/base", head)).trim();
@@ -91,13 +95,13 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const lim = agents.limits;
   const spec = `${range.base}..${head}`;
   const ex = excludePathspecs(lim.excludeGlobs);
-  const diff = await git.git("diff", spec, "--", ".", ...ex);
+  const diff = await git.git("diff", "--no-textconv", spec, "--", ".", ...ex);
   const files = (await git.git("diff", "--name-only", spec, "--", ".", ...ex)).split("\n").filter(Boolean);
   const all = (await git.git("diff", "--name-only", spec)).split("\n").filter(Boolean);
   const excluded = all.filter((f) => !files.includes(f));
   if (Buffer.byteLength(diff) > lim.maxDiffBytes || files.length > lim.maxFiles)
     throw new UserFacingError(`de wijziging is te groot (${files.length} bestanden, ${Math.round(Buffer.byteLength(diff) / 1024)} KB; limiet ${lim.maxFiles} bestanden / ${Math.round(lim.maxDiffBytes / 1024)} KB). Kies een kleiner bereik of verhoog de limiet in AGENTS.md.`);
-  const ctx = join(dir, "context");
+  const ctx = join(ws, "context");
   await mkdir(ctx);
   await writeFile(join(ctx, "diff.patch"), diff);
   await writeFile(join(ctx, "files.txt"), files.join("\n") + "\n");
@@ -132,7 +136,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
     const system = [agents.instructions, skill ? skill.body : d.prompts[job.type], UNTRUSTED].join("\n\n");
     const user = "Review de pull request. Lees context/meta.json, context/diff.patch, context/commits.txt, context/commits.patch, context/dependencies.patch, context/files.txt en context/pr.md; de regels en het ontwerp van het project zoals ze op de basisbranch zijn staan in context/norm/ (toets daartegen, niet tegen de versie in de PR); de uitgecheckte head staat in repo/. Geef alleen het gevraagde JSON-resultaat terug.";
     const run = await runWithFallback(planPass(typeCfg, skill, ov), locked, (m) =>
-      runClaude({ ...d.runner, homeDir: home, timeoutMs: Math.max(1000, deadline - Date.now()) }, m, dir, system, user));
+      runClaude({ ...d.runner, homeDir: home, timeoutMs: Math.max(1000, deadline - Date.now()) }, m, ws, system, user));
     outputs.push(run.output);
     infos.push({ name: skill?.name ?? "basis", model: run.used.model, effort: run.used.effort, fellBack: run.fellBack });
   }

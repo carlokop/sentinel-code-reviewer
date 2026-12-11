@@ -24,6 +24,8 @@ export function runClaude(
     "--model", spec.model,
     "--effort", spec.effort,
     "--restricted",
+    "--safe-mode",           // no CLAUDE.md, skills, hooks, MCP or agents from the (untrusted) repo
+    "--strict-mcp-config",
     "--tools", "Read,Grep,Glob",
     "--allowedTools", "Read,Grep,Glob",
     "--append-system-prompt", systemPrompt,
@@ -38,19 +40,28 @@ export function runClaude(
     CLAUDE_CODE_OAUTH_TOKEN: opts.oauthToken,
     DISABLE_AUTOUPDATER: "1",
   };
+  const MAX_OUT = 5_000_000;
   return new Promise((resolve, reject) => {
-    const child = spawn(opts.bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    child.stdout.on("data", (d) => { if (out.length < 5_000_000) out += d; });
-    child.stderr.resume();
-    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new TimeoutError("timeout")); }, opts.timeoutMs);
+    // Own process group, so a timeout also kills what the CLI started (e.g. ripgrep).
+    const child = spawn(opts.bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const killGroup = () => {
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+    };
+    let out = "", err = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => { if (out.length < MAX_OUT) out += d; });
+    child.stderr.on("data", (d: string) => { if (err.length < 2000) err += d; });
+    const timer = setTimeout(() => { killGroup(); reject(new TimeoutError("timeout")); }, opts.timeoutMs);
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
-    child.on("close", () => {
+    child.on("close", (code, signal) => {
       clearTimeout(timer);
+      killGroup(); // leftovers of a finished run
       try {
         resolve(classifyResult(JSON.parse(out)));
       } catch {
-        resolve({ ok: false, reason: "other", detail: "uitvoer was geen JSON" });
+        const stderr = err.replace(/\s+/g, " ").trim().slice(0, 300);
+        resolve({ ok: false, reason: "other", detail: `uitvoer was geen JSON (exit=${code ?? "?"} signal=${signal ?? "-"}${stderr ? ` stderr=${stderr}` : ""})` });
       }
     });
   });
