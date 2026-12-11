@@ -1,4 +1,5 @@
 import { App } from "@octokit/app";
+import { safePath } from "../review/format.js";
 import type { PastReview } from "../review/marker.js";
 
 export interface PullInfo { state: string; headSha: string; baseRef: string; title: string; body: string }
@@ -40,7 +41,7 @@ export function createGithubClient(appId: string, privateKey: string): GithubCli
       } catch (e: any) {
         // 422: an inline position was rejected -> post without inline comments, findings stay in the body.
         if (e?.status !== 422 || !a.comments.length) throw e;
-        const extra = a.comments.map((c) => `- \`${c.path}:${c.line}\`\n\n  ${String(c.body).replace(/\n/g, "\n  ")}`).join("\n\n");
+        const extra = a.comments.map((c) => `- \`${safePath(c.path)}:${c.line}\`\n\n  ${String(c.body).replace(/\n/g, "\n  ")}`).join("\n\n");
         const marker = /<!-- sentinel:[^>]*-->\s*$/.exec(a.body)?.[0] ?? "";
         const body = marker ? a.body.slice(0, a.body.length - marker.length) : a.body;
         await o.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", { ...base, body: `${body}\n\n### Inline bevindingen\n\n${extra}\n\n${marker}` });

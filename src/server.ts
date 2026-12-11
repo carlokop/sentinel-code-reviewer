@@ -7,6 +7,7 @@ import { createGithubClient } from "./github/client.js";
 import { JobStore } from "./queue/db.js";
 import { Worker } from "./queue/worker.js";
 import { runJob } from "./review/job.js";
+import { readSecret } from "./secret.js";
 import { decide } from "./webhook/decide.js";
 import { verifySignature } from "./webhook/signature.js";
 
@@ -15,11 +16,7 @@ const env = (k: string, d?: string) => {
   if (v === undefined) throw new Error(`env ${k} ontbreekt`);
   return v;
 };
-/** Secrets come from Docker secret files (<NAME>_FILE) or, for local dev, plain env. */
-const secret = (k: string) => {
-  const f = process.env[`${k}_FILE`];
-  return f ? readFileSync(f, "utf8").trim() : env(k);
-};
+const secret = (k: string, opts?: { minLength?: number }) => readSecret(k, process.env, opts);
 
 const configDir = env("CONFIG_DIR", "/config");
 const agents = loadAgents(join(configDir, "AGENTS.md"));
@@ -32,7 +29,7 @@ const slug = env("APP_SLUG");
 const botLogin = `${slug}[bot]`;
 const allowlist = env("ALLOWED_USERS").split(",").map((s) => s.trim()).filter(Boolean);
 if (!allowlist.length) throw new Error("ALLOWED_USERS is leeg");
-const webhookSecret = secret("WEBHOOK_SECRET");
+const webhookSecret = secret("WEBHOOK_SECRET", { minLength: 16 });
 const gh = createGithubClient(env("APP_ID"), secret("APP_PRIVATE_KEY"));
 const store = new JobStore(env("DB_PATH", "/data/sentinel.db"));
 // Werkmappen van een eerder, hard gestopt proces opruimen.

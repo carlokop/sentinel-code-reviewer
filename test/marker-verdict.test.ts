@@ -11,6 +11,13 @@ describe("marker", () => {
     expect(parseMarker(`text ${formatMarker(m)}`)).toEqual(m);
     expect(parseMarker("<!-- other -->")).toBeNull();
   });
+  it("takes the last marker when a body holds two", () => {
+    const body = `${mk("code", "aaaaaaa", "approved")}\n\ntext\n\n${mk("code", "bbbbbbb", "changes")}`;
+    expect(parseMarker(body)).toMatchObject({ sha: "bbbbbbb", verdict: "changes" });
+  });
+  it("ignores a marker that is not at the end of the body", () => {
+    expect(parseMarker(`${mk("code", "aaaaaaa", "approved")} trailing text`)).toBeNull();
+  });
   it("only counts the bot's own latest passing review of the right type", () => {
     const reviews = [
       { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01" },
@@ -29,6 +36,14 @@ describe("verdict", () => {
     expect(deriveVerdict([f("medium"), f("low")])).toBe("approved");
     expect(deriveVerdict([f("low"), f("high")])).toBe("changes");
     expect(deriveVerdict([])).toBe("approved");
+  });
+  it("keeps the highest severity when passes report the same finding", () => {
+    const r = mergePasses([
+      { summary: "", findings: [f("low", { title: "Hardcoded key" })], questions: [], limitations: [] },
+      { summary: "", findings: [f("high", { title: "hardcoded key" })], questions: [], limitations: [] },
+    ]);
+    expect(r.findings.map((x) => x.severity)).toEqual(["high"]);
+    expect(r.verdict).toBe("changes");
   });
   it("merges passes, dedupes and orders by severity", () => {
     const r = mergePasses([

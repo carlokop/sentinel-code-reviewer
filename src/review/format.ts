@@ -9,6 +9,11 @@ export function sanitize(text: string): string {
   return text.replace(/<!--/g, "&lt;!--").replace(/@(?=[A-Za-z0-9_-])/g, "@​");
 }
 
+/** For file names (chosen by the PR author) shown in a code span: no markers, no mentions, no backtick breakout. */
+export function safePath(text: string): string {
+  return sanitize(text).replace(/`/g, "'");
+}
+
 const ICON: Record<string, string> = { critical: "🔴", high: "🟠", medium: "🟡", low: "🔵", info: "⚪" };
 
 function findingText(f: Finding): string {
@@ -51,7 +56,7 @@ export function buildReview(a: {
   for (const n of a.notes) parts.push(`> ${sanitize(n)}`);
   if (rest.length) {
     parts.push(`### Bevindingen${comments.length ? " zonder inline plek" : ""}`);
-    parts.push(rest.map((f) => `- \`${f.file}:${f.line}\`\n\n  ${findingText(f).replace(/\n/g, "\n  ")}`).join("\n\n"));
+    parts.push(rest.map((f) => `- \`${safePath(f.file)}:${f.line}\`\n\n  ${findingText(f).replace(/\n/g, "\n  ")}`).join("\n\n"));
   }
   if (!a.findings.length) parts.push("Geen bevindingen.");
   if (a.questions?.length) parts.push(`### Open vragen\n\n${a.questions.map((q) => `- ${sanitize(q)}`).join("\n")}`);
@@ -60,7 +65,7 @@ export function buildReview(a: {
     `Bereik: \`${a.base.slice(0, 7)}..${a.head.slice(0, 7)}\``,
     ...a.passes.map((p) => `pass \`${p.name}\`: ${p.model} (${p.effort})${p.fellBack ? ` — fallback gebruikt (${p.fellBack === "limit" ? "limiet" : "refusal"})` : ""}`),
   ];
-  if (a.excluded.length) foot.push(`niet meegenomen: ${a.excluded.slice(0, 15).map((e) => `\`${e}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
+  if (a.excluded.length) foot.push(`niet meegenomen: ${a.excluded.slice(0, 15).map((e) => `\`${safePath(e)}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
   parts.push(`<sub>${foot.join(" · ")}</sub>`);
   parts.push(formatMarker({ type: a.type, sha: a.head, base: a.base, verdict: a.verdict }));
   return { body: parts.join("\n\n"), comments };

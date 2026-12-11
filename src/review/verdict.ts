@@ -10,9 +10,11 @@ export function deriveVerdict(findings: Finding[]): Verdict {
 export function mergePasses(passes: PassOutput[]): {
   summary: string; findings: Finding[]; verdict: Verdict; questions: string[]; limitations: string[];
 } {
+  // Most severe first, then dedupe: when passes report the same finding, the highest severity wins.
+  const ranked = passes.flatMap((p) => p.findings).sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity));
   const seen = new Set<string>();
   const findings: Finding[] = [];
-  for (const f of passes.flatMap((p) => p.findings)) {
+  for (const f of ranked) {
     const key = `${f.file}:${f.line}:${f.title.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
