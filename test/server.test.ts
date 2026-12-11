@@ -106,6 +106,7 @@ beforeAll(async () => {
     WORK_DIR: workDir,
     PORT: String(port),
     CONCURRENCY: "1",
+    RATE_LIMIT_PER_MIN: "200",
   });
   await import("../src/server.js");
   inspect = new JobStore(dbPath);
@@ -324,5 +325,17 @@ describe("POST /webhooks/github: grenzen", () => {
     } finally { spy.mockRestore(); }
     expect(lines.join("\n")).not.toMatch(/ZEBRA/);
     expect(lines.join("\n")).not.toContain(SECRET);
+  });
+});
+
+// Moet als laatste: na de limiet krijgt elk verzoek van dit IP een minuut lang 429.
+describe("rate limiting", () => {
+  it("geeft 429 na te veel verzoeken en laat /healthz erbuiten", async () => {
+    const post = (delivery: string) =>
+      fetch(`${base}/webhooks/github`, { method: "POST", headers: { "content-type": "application/json", "x-github-event": "issue_comment", "x-github-delivery": delivery, "x-hub-signature-256": "sha256=00" }, body: "{}" });
+    const statuses: number[] = [];
+    for (let i = 0; i < 230; i++) statuses.push((await post(`rl-${i}`)).status);
+    expect(statuses).toContain(429);
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
   });
 });

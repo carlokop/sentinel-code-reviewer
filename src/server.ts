@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { loadAgents } from "./config/agents.js";
 import { loadSkills } from "./config/skills.js";
@@ -54,7 +55,10 @@ const app = Fastify({ bodyLimit: 1_000_000, logger: false });
 app.removeAllContentTypeParsers();
 app.addContentTypeParser("application/json", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
-app.get("/healthz", async () => ({ ok: true }));
+// Webhook-endpoint is publiek: begrens het aantal verzoeken per IP (bij een proxer ervoor: het proxy-IP; ruim genoeg voor GitHub).
+await app.register(rateLimit, { max: Number(env("RATE_LIMIT_PER_MIN", "300")), timeWindow: 60_000 });
+
+app.get("/healthz", { config: { rateLimit: false } }, async () => ({ ok: true }));
 
 app.post("/webhooks/github", async (req, reply) => {
   const raw = req.body as Buffer;
