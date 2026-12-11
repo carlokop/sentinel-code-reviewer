@@ -90,9 +90,9 @@ jobs:
       # handtekening, allowlist, secrets, markervervalsing, sanitizing, runner-isolatie, git-hardening
       - run: npm run test:security
       - run: npm run audit
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # gitleaks-action begrijpt de bereikbepaling bij sha256 niet; de binary uit de officiële image werkt wel
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --redact --no-banner
 
   trivy:
     runs-on: ubuntu-latest

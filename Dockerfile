@@ -12,10 +12,12 @@ RUN npm run build && npm prune --omit=dev
 FROM ${NODE_IMAGE}
 # Spike (docs/spike.md) is gedaan met 2.1.345; pin en bump bewust.
 ARG CLAUDE_CODE_VERSION=2.1.345
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && npm cache clean --force \
+    # npm, npx en corepack zijn tijdens runtime niet nodig; scheelt aanvalsoppervlak en bevindingen in de image-scan.
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     # Geen setuid/setgid-binaries in de image: dan helpt een ontbrekende no-new-privileges niet bij escalatie.
     && (find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true)
 WORKDIR /app
