@@ -14,16 +14,16 @@ Regelaantallen komen uit `wc -l` (stand: nu, zonder `node_modules`, `dist` en `p
 
 | Stap | Onderdeel | Regels | Status |
 |---|---|---|---|
-| 1 | 🔒 Webhook-ingang en server | 244 | Niet gedaan |
-| 2 | 🔒 Wachtrij en GitHub-client | 196 | Niet gedaan |
-| 3 | 🔒 Claude-aanroep (runner, adapter, fallback) | 190 | Niet gedaan |
-| 4 | 🔒 Reviewpipeline (checkout, range, diff, marker, verdict, format, context) | 295 | Niet gedaan |
-| 5 | Job-orkestratie | 137 | Niet gedaan |
-| 6 | Configuratie laden en instructies (AGENTS.md, prompts) | 234 | Niet gedaan |
-| 7 | Skills (4 × SKILL.md) | 190 | Niet gedaan |
-| 8 | 🔒 Container en deployment | 137 | Niet gedaan |
-| 9 | Documentatie | 183 | Niet gedaan |
-| 10 | Testsuite zelf | 391 | Niet gedaan |
+| 1 | 🔒 Webhook-ingang en server | 244 | Gedaan |
+| 2 | 🔒 Wachtrij en GitHub-client | 196 | Gedaan |
+| 3 | 🔒 Claude-aanroep (runner, adapter, fallback) | 190 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×5, P3 ×5 ([rapport](docs/reviews/stap-03.md)) |
+| 4 | 🔒 Reviewpipeline (checkout, range, diff, marker, verdict, format, context) | 295 | Gedaan, bevindingen open: WIJZIGINGEN GEVRAAGD, P1 ×1, P2 ×5, P3 ×4 ([rapport](docs/reviews/stap-04.md)) |
+| 5 | Job-orkestratie | 137 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×2, P3 ×4 ([rapport](docs/reviews/stap-05.md)) |
+| 6 | Configuratie laden en instructies (AGENTS.md, prompts) | 234 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×4, P3 ×6 ([rapport](docs/reviews/stap-06.md)) |
+| 7 | Skills (4 × SKILL.md) | 190 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×1, P3 ×7 ([rapport](docs/reviews/stap-07.md)) |
+| 8 | 🔒 Container en deployment | 137 | Gedaan, bevindingen open: ONVOLLEDIG (inhoudelijk OPMERKINGEN), P2 ×1, P3 ×8 ([rapport](docs/reviews/stap-08.md)) |
+| 9 | Documentatie | 183 | Overgeslagen (geen codereview) |
+| 10 | Testsuite zelf | 391 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×2, P3 ×8 ([rapport](docs/reviews/stap-10.md)) |
 
 Totaal: ca. 2200 regels in 10 stappen, geen stap boven 400.
 
@@ -31,7 +31,7 @@ Totaal: ca. 2200 regels in 10 stappen, geen stap boven 400.
 
 ## Stap 1 — 🔒 Webhook-ingang en server (244 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan** (2026-12-11)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -45,13 +45,13 @@ Status: **Niet gedaan**
 
 Aandachtspunten: handtekening vóór parsen, geen payload of token in logs, 202 vóór verwerking, alleen één publiek endpoint.
 
-Bevindingen: nog niet gereviewd.
+Bevindingen: niet in dit bestand vastgelegd.
 
 ---
 
 ## Stap 2 — 🔒 Wachtrij en GitHub-client (196 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan** (2026-12-11)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -61,13 +61,13 @@ Status: **Niet gedaan**
 
 Aandachtspunten: SQL met parameters, atomair claimen, geen token in logs of fouttekst, rechten per aanroep.
 
-Bevindingen: nog niet gereviewd.
+Bevindingen: niet in dit bestand vastgelegd.
 
 ---
 
 ## Stap 3 — 🔒 Claude-aanroep (190 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-03.md](docs/reviews/stap-03.md)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -77,13 +77,30 @@ Status: **Niet gedaan**
 
 Aandachtspunten: detectie van limiet en weigering is een aanname (zie `docs/plan.md`), proces kan niet buiten de werkmap lezen.
 
-Bevindingen: nog niet gereviewd.
+Besluit: **OPMERKINGEN** · P0 0 · P1 0 · P2 5 · P3 5
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P2 | Securitygrenzen van de runner (vlaggen, env, timeout) zonder test | `runner.ts:22-56` |
+| P2 | HOME van Claude ligt in de leesbare werkmap | `job.ts:114`, `runner.ts:37` |
+| P2 | `--safe-mode` en `--strict-mcp-config` ontbreken: `CLAUDE.md` uit de PR wordt geladen | `runner.ts:22-33` |
+| P2 | Secrets (App-key, OAuth-token) alleen afgeschermd door `--restricted`, niet geverifieerd (OV-1) | `runner.ts:26-42` |
+| P2 | Diagnose van onbekende fouten te mager (stderr, exitcode, `stop_reason`) | `runner.ts:45-53`, `adapter.ts:49-52` |
+| P3 | `overloaded` telt als limiet | `adapter.ts:47` |
+| P3 | Refusal gaat boven geldige uitvoer | `adapter.ts:44` |
+| P3 | Lock na refusal voor alle passes, label altijd "limit" | `fallback.ts:44,48` |
+| P3 | Geen maxima op findings en stringlengtes | `adapter.ts:57-73` |
+| P3 | UTF-8 over chunkgrens, SIGKILL raakt kleinkinderen niet | `runner.ts:44,46` |
+
+Open vragen: OV-1 (tweede laag voor secrets?), OV-2 (HOME in `cwd`), SV-1 (overloaded), SV-2 (effort-override bij fallback), SV-3 (lock na refusal).
+
+
 
 ---
 
 ## Stap 4 — 🔒 Reviewpipeline (295 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-04.md](docs/reviews/stap-04.md)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -97,13 +114,30 @@ Status: **Niet gedaan**
 
 Aandachtspunten: geen injectie via modeluitvoer, marker niet te vervalsen, symlinks weg, lockfiles uit de diff.
 
-Bevindingen: nog niet gereviewd.
+Besluit: **WIJZIGINGEN GEVRAAGD** · P0 0 · P1 1 · P2 5 · P3 4
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P1 | Marker te vervalsen via bestandsnamen (`excluded`, `f.file`, `c.path`) die niet gesaneerd zijn; eerste marker wint | `format.ts:54,63`, `marker.ts:10`, `client.ts:43` |
+| P2 | Ontdubbelen houdt de eerste, niet de hoogste ernst: `high` valt weg, verdict `approved` | `verdict.ts:15-20` |
+| P2 | Diffinhoud te verbergen via `.gitattributes` en HOME in de checkout | `checkout.ts:14`, `context.ts:20,26` |
+| P2 | Geen timeout of omvang op git, deadline start na checkout | `checkout.ts:30-32`, `job.ts:116` |
+| P2 | Afkapping en uitsluiting tellen niet mee in verdict of beperkingen (OV-4) | `context.ts:13-26`, `format.ts:63` |
+| P2 | Securitycontroles zonder test (`removeSymlinks`, `Git.env`, `capText`, `parseDiffLines`) | `checkout.ts`, `context.ts`, `diff.ts` |
+| P3 | Inline-plaatsing breekt op paden met spatie of niet-ASCII, en multi-line over hunks | `diff.ts:11`, `format.ts:42` |
+| P3 | `git log -p` toont geen merge-diffs | `context.ts:20` |
+| P3 | Body zonder maximum | `format.ts:50-66` |
+| P3 | `DEPENDENCY_GLOBS` en `paths` van dependency-audit lopen uiteen | `context.ts:4-9` |
+
+Open vragen: OV-4 (onvolledig = geen goedkeuring?), OV-5 (`excludeGlobs` voor `commits.patch`), SV-4 (bereik na merge basisbranch), SV-5 (padvorm `file`).
+
+
 
 ---
 
 ## Stap 5 — Job-orkestratie (137 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-05.md](docs/reviews/stap-05.md)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -111,13 +145,26 @@ Status: **Niet gedaan**
 
 Aandachtspunten: werkmap altijd verwijderd (ook bij fout), tijdslimiet per job, lege range met en zonder override, fallback-lock per job, juiste systeemprompt per pass.
 
-Bevindingen: nog niet gereviewd.
+Besluit: **OPMERKINGEN** · P0 0 · P1 0 · P2 2 · P3 4
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P2 | Groottegrens pas na volledige diff en O(n²)-filter: 50.000 bestanden blokkeren de event loop 15 s (webhook en healthz staan stil) | `job.ts:93-98` |
+| P2 | Geen tests voor `runJob` en `execute` | `job.ts:36-137` |
+| P3 | `mkdtemp` buiten `try`: geen foutcomment, 👀 blijft staan | `job.ts:39` |
+| P3 | Opruimfout stil ingeslikt | `job.ts:51` |
+| P3 | `commits.txt` zonder limiet | `job.ts:103` |
+| P3 | GLOSSARY en `plan.md` wijken af van de code (OV-6) | docs |
+
+Raakt aan eerdere stappen: de deadline start pas na checkout en context (stap 4), `excluded` gaat ongesaneerd naar `buildReview` (stap 4 P1), HOME onder de cwd van Claude (stap 3).
+
+
 
 ---
 
 ## Stap 6 — Configuratie laden en instructies (234 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-06.md](docs/reviews/stap-06.md)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -127,13 +174,30 @@ Status: **Niet gedaan**
 | `config/prompts/code.md` | 19 | Inhoud en vorm | — |
 | `config/prompts/security.md` | 21 | Inhoud en vorm | — |
 
-Bevindingen: nog niet gereviewd.
+Besluit: **OPMERKINGEN** · P0 0 · P1 0 · P2 4 · P3 6
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P2 | Code review belooft secrets/dependencies/RLS-controle, maar die skills draaien alleen bij security: een gecommit secret geeft `approved` (OV-8) | `prompts/code.md:1,27` |
+| P2 | AGENTS.md verbiedt bevindingen buiten de nieuwe versie, botst met secrets-detectie (verwijderd secret) | `AGENTS.md:49` |
+| P2 | De norm (CLAUDE.md, ADR's) komt uit de PR zelf en kan in dezelfde PR versoepeld worden (OV-7) | `AGENTS.md:37,41,43` |
+| P2 | `high` mist "breekt belangrijke functionaliteit" (SV-6) | `AGENTS.md:57-58` |
+| P3 | Status en blokkeren tegenstrijdig | `security.md:29`, `verdict.ts:7` |
+| P3 | `limits` en aliassen niet gevalideerd (NaN-timeout, grens valt weg) | `agents.ts:43-62` |
+| P3 | Skills vallen stil weg (symlink, typo `skill.md`) | `skills.ts:55,57` |
+| P3 | `paths` te omzeilen: punt-mappen, gequote paden, hoofdletters | `skills.ts:20`, `checkout.ts:30` |
+| P3 | Testgaten in `config.test.ts` | `test/config.test.ts` |
+| P3 | Injectiepogingen worden niet zelf gemeld | `AGENTS.md:37` |
+
+Het laden zelf is veilig (geen path traversal, allowlist voor aliassen).
+
+
 
 ---
 
 ## Stap 7 — Skills (190 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-07.md](docs/reviews/stap-07.md)
 
 | Bestand | Regels | Om te controleren | Test |
 |---|---|---|---|
@@ -144,13 +208,28 @@ Status: **Niet gedaan**
 
 Er is geen test die een skill echt met een model draait. Een proefrun is een aparte, bewuste stap omdat die tokens van het abonnement kost.
 
-Bevindingen: nog niet gereviewd.
+Besluit: **OPMERKINGEN** · P0 0 · P1 0 · P2 1 · P3 7 (het rapport telt zelf 6, er staan er 7 uitgeschreven)
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P2 | `paths` van rls-isolation-reviewer dekken controllers, tenantcontext, jobs en Prisma niet: de skill draait niet op de code waar zijn controles C, D en E over gaan (OV-9) | `rls-isolation-reviewer/SKILL.md:5-11` |
+| P3 | Gepinde skills zonder fallback: een sonnet-limiet laat de hele securityreview falen | `secrets-detectie`, `dependency-audit` `SKILL.md:5` |
+| P3 | "Publiek zichtbare repo" niet toetsbaar, `meta.json` bevat geen zichtbaarheid | `secrets-detectie/SKILL.md:19,27` |
+| P3 | Patroonlijst mist gangbare formaten (Stripe, `github_pat_`, `glpat-`, JWT, PGP) | `secrets-detectie/SKILL.md:17` |
+| P3 | Installatiescripts: `hasInstallScript` en `resolved` in lockfile niet benut | `dependency-audit/SKILL.md:41` |
+| P3 | Bekende critical blokkeert nooit (plafond `medium`, SV-7) | `dependency-audit/SKILL.md:43` |
+| P3 | Weglatingen t.o.v. de originelen (rollback-context, DoD niet leesbaar) | `rls/SKILL.md:40-53`, `design-drift/SKILL.md:19-21` |
+| P3 | Redactie noemt `suggestion` en `summary` niet | `secrets-detectie/SKILL.md:22` |
+
+Raakt aan eerdere stappen: `design-drift/SKILL.md:8` maakt de PR-beschrijving tot goedkeuringsbron voor een ontwerpwijziging (stap 6 OV-7); skills die door `paths`-omzeiling niet draaien worden niet gemeld (stap 6). Geen letterlijke secrets in de skills. Er is geen modelrun gedaan.
+
+
 
 ---
 
 ## Stap 8 — 🔒 Container en deployment (137 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-08.md](docs/reviews/stap-08.md)
 
 | Bestand | Regels | Om te controleren | Test |
 |---|---|---|---|
@@ -163,13 +242,29 @@ Status: **Niet gedaan**
 
 Aandachtspunten: image is niet opnieuw gebouwd na de skills-wijzigingen. OAuth-token in de container is niet getest.
 
-Bevindingen: nog niet gereviewd.
+Besluit: **ONVOLLEDIG** (inhoudelijk OPMERKINGEN) · P0 0 · P1 0 · P2 1 · P3 8. Niet uitgevoerd: inhoud `.env.example`, `tsc`, `caddy validate`; er is niets gebouwd of gestart.
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P2 | Basis-image 7 maanden oud en niet gepind; `up --build` pullt niet opnieuw | `Dockerfile:2,10`, `README.md:60` |
+| P3 | `no-new-privileges` uit, onderbouwing alleen van de ontwikkelhost | `docker-compose.yml:22-23` |
+| P3 | Geen `init`, geen SIGTERM-handler: zombies na SIGKILL, `docker stop` 10 s | `docker-compose.yml`, `Dockerfile:26` |
+| P3 | Geen `pids_limit` en `memswap_limit` | `docker-compose.yml:24-25` |
+| P3 | Open egress en gedeeld extern netwerk, risico door niemand aanvaard | `docker-compose.yml:27,37-39` |
+| P3 | Build-supply-chain: install-scripts, native binary buiten lockfile, CLI zonder lockfile | `Dockerfile:5,13,15` |
+| P3 | Caddy-snippet: ongeldige syntax in commentaarregel, geen body-limiet | `deploy/Caddyfile.snippet:12-13` |
+| P3 | Ignore-bestanden onvolledig, gitleaks-allowlist sluit een skill-bestand uit | `.gitignore`, `.dockerignore`, `.gitleaks.toml:7` |
+| P3 | vitest 3.2.7 met advisories (alleen dev, niet bereikbaar) | `package.json:29` |
+
+Open vragen: egress-eigenaar, `no-new-privileges` op de server, OV-1 (aparte runner-container). Correctie op stap 5: Docker herstart een unhealthy container niet, dus de healthcheck leidt niet tot herstart.
+
+
 
 ---
 
 ## Stap 9 — Documentatie (183 regels)
 
-Status: **Niet gedaan**
+Status: **Overgeslagen** (geen codereview)
 
 | Bestand | Regels | Om te controleren |
 |---|---|---|
@@ -186,7 +281,7 @@ Bevindingen: nog niet gereviewd.
 
 ## Stap 10 — Testsuite zelf (391 regels)
 
-Status: **Niet gedaan**
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-10.md](docs/reviews/stap-10.md)
 
 | Bestand | Regels | Beoordelen |
 |---|---|---|
@@ -202,7 +297,24 @@ Status: **Niet gedaan**
 
 Ontbrekende tests (uit stappen 1–5): `server.ts`, `worker.ts`, `github/client.ts`, `claude/runner.ts`, `review/checkout.ts`, `review/context.ts`, `review/job.ts`.
 
-Bevindingen: nog niet gereviewd.
+Besluit: **OPMERKINGEN** · P0 0 · P1 0 (de P1 van stap 4 staat nog open) · P2 2 · P3 8. 69/69 tests slagen via `npm test`; geen coverage en geen echte mutatietest.
+
+| Ernst | Bevinding | Plek |
+|---|---|---|
+| P2 | Lege `WEBHOOK_SECRET` wordt geaccepteerd: iedereen kan dan een geldige handtekening maken | `server.ts:13-22,35` |
+| P2 | Markersanering alleen op `f.body` getest; `sanitize` weghalen bij `summary` laat de suite groen | `test/format.test.ts:48-52` |
+| P3 | Volgorde allowlist en reactie niet vastgelegd; MEMBER/COLLABORATOR en Bot niet getest | `test/auth-decide.test.ts:31-43` |
+| P3 | Delivery-dedupe-test leunt op timing | `test/server.test.ts:191-200` |
+| P3 | HMAC over ruwe bytes niet op serverniveau getest | `test/server.test.ts:61-65` |
+| P3 | Mutaties in bereikskeuze overleven (`latestPassing`-sort, `isAncestor`) | `marker-verdict.test.ts:15-20`, `range.test.ts:12,15` |
+| P3 | `pruneDeliveries`, `prune` en dedupe-sleutel alleen positief getest | `test/queue.test.ts:11-20` |
+| P3 | Worker-foutpad nooit geraakt | `worker.ts:20-24` |
+| P3 | Misleidende testnaam "does not fall back on timeouts" | `test/claude.test.ts:56-59` |
+| P3 | Hygiëne `server.test.ts`: tmp-map, open server op `0.0.0.0`, vaste sleeps | `test/server.test.ts` |
+
+Het rapport bevat een geprioriteerde lijst van 14 voor te stellen tests. Bovenaan: markervervalsing, runnergrenzen met een nep-`bin`, checkout met een tijdelijke git-repo en verdict-ontdubbelen.
+
+
 
 ---
 
