@@ -1,0 +1,25 @@
+# Sentinel-review stap 2: Wachtrij en GitHub-client
+
+Besluit: **OPMERKINGEN** · P0: 0 · P1: 0 · P2: 0 · P3: 9
+Bereik: `src/queue/db.ts`, `src/queue/worker.ts`, `src/github/client.ts`, `test/queue.test.ts`, `test/client.test.ts` op HEAD ba02aa6. Geen diff. Aanroepers `server.ts` en `job.ts` meegelezen. Ook de Octokit-broncode in `node_modules` gelezen.
+Verificatie: 19/19 tests, `tsc` schoon, gitleaks schoon, `npm audit --omit=dev` 0; worker-crash gereproduceerd (exit 1). CI: `.github/workflows/ci.yml` bestaat, maar de repo heeft geen remote, dus de workflow heeft nooit gedraaid. Niet uitgevoerd: gedrag tegen de echte GitHub-API, meerdere processen tegen één databasebestand.
+(Rapport door Sentinel, ingekort en weggeschreven door de hoofdsessie.)
+
+Sterk: alle SQL met parameters (ook `IS ?` voor null); binnen één proces is `claim` atomair (better-sqlite3 is synchroon); lock per PR klopt en is getest; geen token lekt (`RequestError` redigeert `authorization`; logs bevatten alleen `e.message`); installatietokens worden per installatie gedeeld via de LRU-cache van auth-app (TTL 59 min).
+Herbeoordeeld: stap 4 P1, deel `client.ts:43` is opgelost (`safePath`, marker alleen aan het eind; `test/client.test.ts:38-46`). Stap 10 punten 7, 8 en 13 zijn nu gedekt.
+
+## P3
+1. **Een SQLite-fout in de worker laat het hele proces crashen** — `worker.ts:27,30,32`. Gooit `finish()` of `claim()` (via `kick()` in `.finally`), dan wordt `p` afgewezen zonder dat iemand het opvangt (al uit `inflight` gehaald): unhandled rejection, proceseinde (geverifieerd: exit 1). Bij volle schijf, I/O-fout of SQLITE_BUSY na 5 s. Fix: try/catch om `finish` en `kick` in `.finally`, log; `kick` vangt claim-fouten zelf af. Test: store waarvan `finish` gooit.
+2. **Git-installatietoken heeft alle App-rechten op alle repo's, wordt na de job niet ingetrokken en kan bijna verlopen zijn** — `client.ts:23-26` (gebruikt in `job.ts:79`). `auth({type:"installation"})` vraagt geen beperking aan (dus ook Pull requests:write en Issues:write op elke repo van de installatie; nodig is Contents:read op één repo); blijft na de job 60 min geldig; auth-app cachet 59 min, dus een job kan een token krijgen dat nog ~1 min geldig is en lazy blob-fetches van de partial clone falen dan. Tweede verdedigingslaag onder ADR-0003. Fix: `auth({ type: "installation", repositoryNames: [name], permissions: { contents: "read" }, refresh: true })` en daarna `DELETE /installation/token` (OV-A).
+3. **Geen retry of throttling** — `client.ts:36-49`. Alleen `@octokit/core`. Een 502/503 of secundaire rate limit (403/429) op `createReview` laat de job falen nadat alle Claude-passes zijn betaald; het foutcomment loopt waarschijnlijk tegen dezelfde limiet aan (SV-A).
+4. **Tabellen worden alleen bij opstarten opgeruimd** — `server.ts:50-51`, `db.ts:38-40,90-92`. `deliveries` en `jobs` groeien onbegrensd zolang het proces draait; geen indexen op `jobs(status, repo, pr)`. Impact klein (~100 bytes per delivery). Fix: periodiek opruimen plus index.
+5. **Claim en dedupe niet atomair over meerdere processen** — `db.ts:69-75,44-52`. De UPDATE controleert `status='queued'` niet en kijkt niet naar `changes`; geen UNIQUE-index op de actieve dedupe-sleutel; `failRunning` van een tweede proces zet lopende jobs van het eerste op `failed`. De huidige opzet voorkomt dit (vaste `container_name`, `stop_grace_period` 30 s > drain 20 s), een `docker compose run` op hetzelfde volume of schaalvergroting niet. Fix: `UPDATE … WHERE id=? AND status='queued'` met controle `changes===1`, plus partiële UNIQUE-index.
+6. **Na een herstart blijft 👀 staan** — `server.ts:47-48`: `failRunning` geeft `reactionId` terug, maar alleen `comment` wordt aangeroepen, geen `unreact`. Randgeval: sterft het proces na een geslaagde `createReview` maar vóór `finish`, dan krijgt de PR toch "herstart, vraag opnieuw".
+7. **`CONCURRENCY` niet gevalideerd** — `server.ts:39`: `abc` of `0` geeft NaN of 0, `active < NaN` is altijd false, er draait nooit een job en niemand merkt het. Fix: weiger bij opstarten alles wat geen geheel getal ≥ 1 is.
+8. **Reviewpaginering onbegrensd** — `client.ts:31-35`: `paginate` haalt alle reviews op (bodies tot 65.536 tekens); op een publieke repo kan iedereen COMMENT-reviews plaatsen. Geen eigen timeout (undici: 300 s). Fix: paginalimiet of stoppen zodra de nieuwste bot-review gevonden is.
+9. **Testgaten**: `test/queue.test.ts:105-114` toetst `drain` met één job; `!this.draining` uit `worker.ts:22` halen laat de suite groen. Geen test voor 1 en 5.
+
+## Open vragen
+- **OV-A**: git-token beperken tot één repo met Contents:read, `refresh` en intrekken na de job (a), of het installatiebrede token bewust accepteren in ADR-0003 (b).
+- **SV-A**: `plan.md:28` "Geen automatische retry": geldt dat alleen voor jobs of ook voor één HTTP-aanroep zoals `createReview` na betaalde passes? Opties: begrensde retry op 5xx/429 alleen voor `createReview`, of verlies accepteren.
+- `docs/plan.md:11` noemt `queue.ts`, `locks.ts`, `recovery.ts` die niet bestaan (valt onder OV-6).

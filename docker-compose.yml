@@ -1,0 +1,48 @@
+services:
+  sentinel:
+    build: .
+    image: sentinel:local
+    container_name: sentinel
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WEBHOOK_SECRET_FILE: /run/secrets/webhook_secret
+      APP_PRIVATE_KEY_FILE: /run/secrets/app_private_key
+      CLAUDE_CODE_OAUTH_TOKEN_FILE: /run/secrets/claude_oauth_token
+      # Bewust GEEN ANTHROPIC_API_KEY: dat geeft een auth-conflict met het abonnementstoken.
+    secrets: [webhook_secret, app_private_key, claude_oauth_token]
+    volumes:
+      - ./config:/config:ro          # AGENTS.md, prompts/, skills/
+      - sentinel-data:/data          # SQLite (cache/queue/dedupe)
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /work:size=1g,uid=1000,gid=1000,mode=0700   # checkouts en context per job
+    cap_drop: [ALL]
+    # Als je host (kernel/AppArmor) hierdoor geen enkele container start: haal deze regel weg en leg dat vast in docs/plan.md §11.
+    security_opt: ["no-new-privileges:true"]
+    init: true                # PID 1 ruimt wees-processen op (kinderen van Claude na een timeout)
+    stop_grace_period: 30s    # de service wacht tot 20 s op lopende jobs bij SIGTERM
+    pids_limit: 256
+    mem_limit: 3g
+    memswap_limit: 3g         # geen extra swap bovenop mem_limit
+    cpus: 2
+    # Geen "ports": alleen bereikbaar via het proxy-netwerk. `egress` is een eigen bridge voor uitgaand verkeer,
+    # zodat je op de host regels kunt zetten die alleen voor sentinel gelden (zie docs/plan.md §12).
+    networks: [proxy, egress]
+
+secrets:
+  webhook_secret: { file: ./secrets/webhook_secret }
+  app_private_key: { file: ./secrets/app_private_key.pem }
+  claude_oauth_token: { file: ./secrets/claude_oauth_token }
+
+volumes:
+  sentinel-data:
+
+networks:
+  # Alleen Caddy en sentinel hangen hieraan: `docker network create sentinel-proxy`, en voeg het netwerk toe aan de Caddy-container.
+  proxy:
+    external: true
+    name: sentinel-proxy
+  egress:
+    name: sentinel-egress
