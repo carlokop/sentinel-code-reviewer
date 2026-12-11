@@ -9,6 +9,12 @@ paths:
   - "**/*Repository*"
   - "**/*DbContext*"
   - "**/db/**"
+  - "**/*[Tt]enant*"
+  - "**/*[Mm]iddleware*"
+  - "**/*[Ii]nterceptor*"
+  - "**/*[Jj]ob*"
+  - "**/*[Jj]ob*/**"
+  - "**/*[Tt]enant*/**"
 ---
 # RLS- en tenant-isolatiereview
 
@@ -17,7 +23,7 @@ Taak: vaststellen of de wijziging de scheiding tussen tenants intact laat: data 
 Is het project niet multi-tenant of raakt de wijziging geen tenantdata (ook globale tabellen en koppeltabellen noem je dan), geef dan "niet van toepassing" met reden.
 
 ## Eerst de norm van het project
-Lees `CLAUDE.md`, `AGENTS.md`, de regels over architectuur, database en autorisatie, het databaseontwerp en ADR's in `repo/`. Zoek de naam van de tenantkolom, de sessievariabele of functie voor de tenantcontext, de databaserollen en het patroon voor isolatietests. Staat er niets, gebruik dan de controles hieronder als standaard en zeg dat de norm ontbrak. Wijkt de code af van een goedgekeurd ontwerp, zet dat als vraag in `questions`.
+Lees `CLAUDE.md`, `AGENTS.md`, de regels over architectuur, database en autorisatie, het databaseontwerp en ADR's in `context/norm/` (de basisbranch; de versie in `repo/` is van de PR en telt niet als norm). Zoek de naam van de tenantkolom, de sessievariabele of functie voor de tenantcontext, de databaserollen en het patroon voor isolatietests. Staat er niets, gebruik dan de controles hieronder als standaard en zeg dat de norm ontbrak. Wijkt de code af van een goedgekeurd ontwerp, zet dat als vraag in `questions`.
 
 ## Werkwijze
 1. Inventariseer de gewijzigde tabellen, queries, use cases en jobs: tenantdata, globale data of koppeltabel?

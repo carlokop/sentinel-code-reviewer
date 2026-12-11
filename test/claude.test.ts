@@ -15,6 +15,28 @@ describe("classifyResult", () => {
     expect(classifyResult({ is_error: false, safety_stops: 1 })).toMatchObject({ reason: "refusal" });
     expect(classifyResult({ is_error: true, subtype: "success", api_error_status: 404, api_error_type: "not_found_error" })).toMatchObject({ reason: "other" });
   });
+  it("does not treat a temporary overload as a usage limit", () => {
+    expect(classifyResult({ is_error: true, api_error_status: 529, api_error_type: "overloaded_error" })).toMatchObject({ ok: false, reason: "other" });
+  });
+  it("reports the stop reason, subtype and exit details of unknown failures", () => {
+    const r: any = classifyResult({ is_error: true, subtype: "error_during_execution", stop_reason: "max_tokens", api_error_status: 500, terminal_reason: "x" });
+    expect(r.detail).toMatch(/error_during_execution/);
+    expect(r.detail).toMatch(/max_tokens/);
+  });
+  it("makes finding paths relative to the repo root", () => {
+    const r: any = classifyResult({ is_error: false, structured_output: { summary: "s", findings: [{ file: "repo/src/a.ts", line: 1, severity: "low", title: "t", body: "b" }], questions: [], limitations: [] } });
+    expect(r.output.findings[0].file).toBe("src/a.ts");
+  });
+  it("caps the number and the size of findings and texts", () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({ file: "a", line: i + 1, severity: "low", title: "t".repeat(1000), body: "b".repeat(20_000), suggestion: "s".repeat(20_000) }));
+    const r: any = classifyResult({ is_error: false, structured_output: { summary: "x".repeat(50_000), findings: many, questions: ["q".repeat(5000)], limitations: [] } });
+    expect(r.output.findings.length).toBeLessThanOrEqual(50);
+    expect(r.output.findings[0].title.length).toBeLessThanOrEqual(300);
+    expect(r.output.findings[0].body.length).toBeLessThanOrEqual(4000);
+    expect(r.output.findings[0].suggestion.length).toBeLessThanOrEqual(2000);
+    expect(r.output.summary.length).toBeLessThanOrEqual(4000);
+    expect(r.output.questions[0].length).toBeLessThanOrEqual(1000);
+  });
   it("carries questions, limitations and status; defaults them when absent", () => {
     const r: any = classifyResult({ is_error: false, structured_output: { summary: "s", findings: [{ file: "a", line: 1, severity: "low", title: "t", body: "b", status: "open" }], questions: ["q"], limitations: ["l"] } });
     expect(r.output).toMatchObject({ questions: ["q"], limitations: ["l"], findings: [{ status: "open" }] });

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AgentConfig } from "../config/agents.js";
 import type { Skill } from "../config/skills.js";
 import type { GithubClient } from "../github/client.js";
@@ -9,10 +9,11 @@ import { PassError, planPass, runWithFallback, type Override } from "../claude/f
 import { runClaude, TimeoutError, type RunnerOptions } from "../claude/runner.js";
 import type { PassOutput } from "../types.js";
 import { checkoutPull, excludePathspecs, Git } from "./checkout.js";
-import { commitsPatch, dependenciesPatch } from "./context.js";
+import { commitsPatch, dependenciesPatch, normFiles } from "./context.js";
 import { parseDiffLines } from "./diff.js";
 import { skillApplies } from "../config/skills.js";
 import { buildReview, type PassInfo } from "./format.js";
+import { serviceLimitations } from "./limitations.js";
 import { latestPassing } from "./marker.js";
 import { decideRange } from "./range.js";
 import { mergePasses } from "./verdict.js";
@@ -101,13 +102,23 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   await writeFile(join(ctx, "diff.patch"), diff);
   await writeFile(join(ctx, "files.txt"), files.join("\n") + "\n");
   await writeFile(join(ctx, "commits.txt"), await git.git("log", "--format=%h %an: %s", spec));
-  await writeFile(join(ctx, "commits.patch"), await commitsPatch(git, spec, lim.excludeGlobs));
-  await writeFile(join(ctx, "dependencies.patch"), await dependenciesPatch(git, spec));
+  const commitsText = await commitsPatch(git, spec, lim.excludeGlobs);
+  const dependenciesText = await dependenciesPatch(git, spec);
+  await writeFile(join(ctx, "commits.patch"), commitsText);
+  await writeFile(join(ctx, "dependencies.patch"), dependenciesText);
+  // The project's rules as they are on the BASE branch: the PR cannot soften the norm it is reviewed against.
+  const norm = await normFiles(git);
+  for (const [path, text] of Object.entries(norm)) {
+    await mkdir(dirname(join(ctx, "norm", path)), { recursive: true });
+    await writeFile(join(ctx, "norm", path), text);
+  }
   await writeFile(join(ctx, "meta.json"), JSON.stringify({ repo: job.repo, pr: job.pr, type: job.type, base: range.base, head, note: range.note ?? null }, null, 2));
   await writeFile(join(ctx, "pr.md"), `# ONBETROUWBAAR: titel en beschrijving van de PR\n\n${pull.title}\n\n${pull.body}`.slice(0, 20_000));
 
   // Passes: the base pass always runs; every skill for this type whose `paths` match the change adds one.
-  const skills = d.skills.filter((s) => s.types.includes(job.type) && skillApplies(s, all));
+  const forType = d.skills.filter((s) => s.types.includes(job.type));
+  const skills = forType.filter((s) => skillApplies(s, all));
+  const skippedSkills = forType.filter((s) => !skills.includes(s)).map((s) => s.name);
   const planned = [undefined, ...skills];
   const typeCfg = agents.types[job.type];
   const locked = new Set<string>();
@@ -119,7 +130,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   for (const skill of planned) {
     // Base pass: type prompt. Skill pass: only the skill, so it stays focused and does not repeat the base review.
     const system = [agents.instructions, skill ? skill.body : d.prompts[job.type], UNTRUSTED].join("\n\n");
-    const user = "Review de pull request. Lees context/meta.json, context/diff.patch, context/commits.txt, context/commits.patch, context/dependencies.patch, context/files.txt en context/pr.md; de uitgecheckte head staat in repo/. Geef alleen het gevraagde JSON-resultaat terug.";
+    const user = "Review de pull request. Lees context/meta.json, context/diff.patch, context/commits.txt, context/commits.patch, context/dependencies.patch, context/files.txt en context/pr.md; de regels en het ontwerp van het project zoals ze op de basisbranch zijn staan in context/norm/ (toets daartegen, niet tegen de versie in de PR); de uitgecheckte head staat in repo/. Geef alleen het gevraagde JSON-resultaat terug.";
     const run = await runWithFallback(planPass(typeCfg, skill, ov), locked, (m) =>
       runClaude({ ...d.runner, homeDir: home, timeoutMs: Math.max(1000, deadline - Date.now()) }, m, dir, system, user));
     outputs.push(run.output);
@@ -131,7 +142,10 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
     type: job.type, head, base: range.base, verdict: merged.verdict, summary: merged.summary,
     findings: merged.findings, diffLines: parseDiffLines(diff), maxInline: lim.maxInlineComments,
     passes: infos, notes: range.note ? [range.note] : [], excluded,
-    questions: merged.questions, limitations: merged.limitations,
+    questions: merged.questions,
+    limitations: [...merged.limitations, ...serviceLimitations({
+      excluded, skippedSkills, texts: { "commits.patch": commitsText, "dependencies.patch": dependenciesText },
+    })],
   });
   await gh.createReview(job.installation, job.repo, job.pr, { commitId: head, body: review.body, comments: review.comments });
 }

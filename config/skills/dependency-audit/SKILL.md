@@ -1,9 +1,10 @@
 ---
 name: dependency-audit
 description: Beoordeelt gewijzigde dependencies op herkomst, installatiescripts en bereikbaarheid.
-types: [security]
+types: [code, security]
 model: sonnet_55
 effort: medium
+fallback: { model: opus_55, effort: medium }
 paths:
   - "**/package.json"
   - "**/package-lock.json"

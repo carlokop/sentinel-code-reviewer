@@ -10,9 +10,39 @@ export const DEPENDENCY_GLOBS = [
 
 const MAX_CONTEXT_BYTES = 2_000_000;
 
+export const TRUNCATION_MARK = "[... afgekapt: te groot ...]";
+
 export function capText(text: string, max = MAX_CONTEXT_BYTES): string {
   if (Buffer.byteLength(text) <= max) return text;
-  return Buffer.from(text).subarray(0, max).toString("utf8") + "\n\n[... afgekapt: te groot ...]\n";
+  return Buffer.from(text).subarray(0, max).toString("utf8") + `\n\n${TRUNCATION_MARK}\n`;
+}
+
+export const isTruncated = (text: string): boolean => text.includes(TRUNCATION_MARK);
+
+/**
+ * The project's own rules, read from the BASE branch: a PR must not be able to soften the rule it is reviewed against.
+ * What the PR changes in these files is part of the diff and becomes a question.
+ */
+const NORM_FILES = ["CLAUDE.md", "AGENTS.md", "CONSTRAINTS.md", "CODE_REVIEW.md", "GLOSSARY.md"];
+const NORM_DIRS = ["docs/adr"];
+const MAX_NORM_FILES = 40;
+const MAX_NORM_BYTES = 100_000;
+
+export async function normFiles(git: Git, baseRef = "refs/remotes/origin/base"): Promise<Record<string, string>> {
+  const paths = [...NORM_FILES];
+  for (const d of NORM_DIRS) {
+    try {
+      const out = await git.git("ls-tree", "-r", "--name-only", baseRef, "--", d);
+      paths.push(...out.split("\n").filter((p) => p.endsWith(".md")));
+    } catch { /* geen map */ }
+  }
+  const files: Record<string, string> = {};
+  for (const p of paths.slice(0, MAX_NORM_FILES)) {
+    try {
+      files[p] = (await git.git("show", `${baseRef}:${p}`)).slice(0, MAX_NORM_BYTES);
+    } catch { /* bestaat niet op de basisbranch */ }
+  }
+  return files;
 }
 
 /** Per-commit patches (so a secret removed in a later commit is still visible). */

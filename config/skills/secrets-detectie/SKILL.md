@@ -1,9 +1,10 @@
 ---
 name: secrets-detectie
 description: Zoekt blootgestelde credentials en gevoelige bestanden in het reviewbereik, ook in tussencommits.
-types: [security]
+types: [code, security]
 model: sonnet_55
 effort: medium
+fallback: { model: opus_55, effort: medium }
 ---
 # Secrets-detectie
 

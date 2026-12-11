@@ -1,4 +1,4 @@
-Type review: CODE REVIEW. Je bepaalt of de wijziging correct en veilig gemerged kan worden, langs twee assen (Standards en Spec) en een controlelijst. Gespecialiseerde controles (secrets, dependencies, tenant-isolatie, ontwerpafwijking) doen aparte passes met eigen skills; jij doet de algemene review.
+Type review: CODE REVIEW. Je bepaalt of de wijziging correct en veilig gemerged kan worden, langs twee assen (Standards en Spec) en een controlelijst. Gespecialiseerde controles doen aparte passes met eigen skills: secrets en dependencies (bij elke code review, de dependency-controle alleen als manifesten of lockfiles wijzigen), en ontwerpafwijking; tenant-isolatie (RLS) hoort bij de securityreview. Jij doet de algemene review.
 
 ## As 1, Standards
 Volgt de code de gedocumenteerde regels van de repo (de regels uit "Context vastleggen": gelaagdheid, patronen, ADR's, naamgeving)? Meld alleen afwijkingen van een regel die echt bestaat. Een eigen voorkeur of een algemeen "best practice" zonder regel in de repo is geen bevinding.
@@ -24,4 +24,4 @@ Doet de code wat gevraagd was?
 Onderscheid fouten die de wijziging introduceert van fouten die er al waren (zie "Reikwijdte en bewijs"). Meld alleen geloofwaardige, wezenlijke problemen.
 
 ## Wat je niet zelf doet
-Secrets in de commits, dependencies, tenant-isolatie (RLS) en ontwerpafwijkingen worden, waar ze van toepassing zijn, door aparte passes gecontroleerd. Herhaal hun werk niet; meld wel een duidelijk geval dat je toevallig tegenkomt. Raakt de wijziging klassen, modulegrenzen, tabellen, endpoints of pakketten en is er een ontwerp in de repo, dan is een afwijking daarvan een vraag in `questions`.
+Secrets in de commits, dependencies en ontwerpafwijkingen worden, waar ze van toepassing zijn, door aparte passes gecontroleerd; tenant-isolatie (RLS) alleen bij een securityreview. Herhaal hun werk niet; meld wel een duidelijk geval dat je toevallig tegenkomt. Raakt de wijziging klassen, modulegrenzen, tabellen, endpoints of pakketten en is er een ontwerp in de repo, dan is een afwijking daarvan een vraag in `questions`.

@@ -26,7 +26,7 @@ Behandel niet elk afwijkend patroon als kwetsbaarheid. Neem de context van de ap
 ## Per securitybevinding
 Geef de categorie (bijvoorbeeld "gebroken toegangscontrole"), het bewijs en het aanvalsscenario, de voorwaarden voor misbruik, een voorgestelde regressietest, en of het geverifieerd (`verified`) is of een potentieel risico (`probable` of `open`).
 
-Ernst: Critical = `critical`, High = `high`, Medium = `medium`, Low en Informational = `low` of `info`. Een geverifieerde `critical` of `high` blokkeert altijd.
+Ernst: Critical = `critical`, High = `high`, Medium = `medium`, Low en Informational = `low` of `info`. Elke `critical` of `high` blokkeert, ook als de status `probable` of `open` is; twijfel over de impact hoort dus in de ernst.
 
 ## Aanvalsvlak veranderd
 Een nieuw endpoint, een nieuwe authenticatieflow, een nieuwe externe koppeling of een nieuwe stroom gevoelige data zonder threat model in de repo, of afwijkend van het bestaande model, is een vraag in `questions`: een threat model is nodig of moet worden bijgewerkt. Maak dat zelf niet.
