@@ -1,3 +1,4 @@
+# Caddy moet in hetzelfde Docker-netwerk zitten als sentinel (sentinel-proxy, zie docker-compose.yml).
 # Toevoegen aan /volume1/docker/reverse-proxy/Caddyfile (NAS is bron van waarheid), daarna: caddy reload.
 # Alleen het webhook-pad gaat door; /healthz en alles anders blijft intern (404).
 sentinel.carlokop.nl {
@@ -8,8 +9,13 @@ sentinel.carlokop.nl {
 		path /webhooks/github
 	}
 	handle @webhook {
-		# Optioneel: alleen GitHub-hooks-IP's toestaan (zie README, "IP-allowlist").
-		# @notgithub not remote_ip <ranges uit api.github.com/meta> ; respond @notgithub 403
+		request_body {
+			max_size 1MB
+		}
+		# Optioneel: alleen GitHub-hooks-IP's toestaan (zie README, "IP-allowlist"). Zet deze twee regels hier,
+		# elk op een eigen regel, met de ranges uit api.github.com/meta:
+		#   @notgithub not remote_ip <ranges>
+		#   respond @notgithub 403
 		reverse_proxy sentinel:8080
 	}
 	handle {

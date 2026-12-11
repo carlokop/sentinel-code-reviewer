@@ -57,9 +57,10 @@ Op een machine waar je bent ingelogd: `claude setup-token` → token in `secrets
 ```bash
 cp .env.example .env        # APP_ID, APP_SLUG, ALLOWED_USERS invullen
 mkdir -p secrets && chmod 700 secrets   # drie bestanden hierboven, chmod 644 (of leesbaar voor uid 1000)
-docker compose up -d --build
+docker network create sentinel-proxy   # eenmalig; voeg dit netwerk ook toe aan de Caddy-container
+docker compose build --pull && docker compose up -d
 ```
-De container publiceert geen poort en hangt aan het externe netwerk `web`. Healthcheck is ingebouwd.
+De container publiceert geen poort en hangt aan het externe netwerk `sentinel-proxy` (alleen Caddy en sentinel) en aan een eigen uitgaand netwerk `sentinel-egress`. Healthcheck is ingebouwd. Een herstart haalt een nieuwe basis-image alleen met `--pull`: bouw periodiek opnieuw (bijv. maandelijks) en bump de digest in de `Dockerfile` bewust.
 
 ### 4. Proxy (Caddy)
 Voeg `deploy/Caddyfile.snippet` toe aan de Caddyfile op de NAS (`/volume1/docker/reverse-proxy/Caddyfile`) en herlaad Caddy. Alleen `POST /webhooks/github` gaat door; alles anders (ook `/healthz`) geeft 404.

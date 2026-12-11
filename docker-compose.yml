@@ -19,12 +19,17 @@ services:
       - /tmp:size=64m
       - /work:size=1g,uid=1000,gid=1000,mode=0700   # checkouts en context per job
     cap_drop: [ALL]
-    # Aanbevolen, maar op sommige hosts (kernel/AppArmor) start dan geen enkele container: test op je server.
-    # security_opt: ["no-new-privileges:true"]
+    # Als je host (kernel/AppArmor) hierdoor geen enkele container start: haal deze regel weg en leg dat vast in docs/plan.md §11.
+    security_opt: ["no-new-privileges:true"]
+    init: true                # PID 1 ruimt wees-processen op (kinderen van Claude na een timeout)
+    stop_grace_period: 30s    # de service wacht tot 20 s op lopende jobs bij SIGTERM
+    pids_limit: 256
     mem_limit: 3g
+    memswap_limit: 3g         # geen extra swap bovenop mem_limit
     cpus: 2
-    # Geen "ports": alleen bereikbaar via het Docker-netwerk van de proxy.
-    networks: [web]
+    # Geen "ports": alleen bereikbaar via het proxy-netwerk. `egress` is een eigen bridge voor uitgaand verkeer,
+    # zodat je op de host regels kunt zetten die alleen voor sentinel gelden (zie docs/plan.md §12).
+    networks: [proxy, egress]
 
 secrets:
   webhook_secret: { file: ./secrets/webhook_secret }
@@ -35,5 +40,9 @@ volumes:
   sentinel-data:
 
 networks:
-  web:
+  # Alleen Caddy en sentinel hangen hieraan: `docker network create sentinel-proxy`, en voeg het netwerk toe aan de Caddy-container.
+  proxy:
     external: true
+    name: sentinel-proxy
+  egress:
+    name: sentinel-egress

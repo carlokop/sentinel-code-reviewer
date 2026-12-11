@@ -1,6 +1,11 @@
 node_modules
 dist
 .env
+.env.*
+*.pem
+*.db
+.git
+scripts
 secrets
 data
 test
