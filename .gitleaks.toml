@@ -1,0 +1,7 @@
+# Alleen voor ontwikkeling; staat niet in de Docker-image (zie .dockerignore).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Voorbeeldpatronen in de secrets-detectie skill"
+paths = ['''config/skills/secrets-detectie/SKILL\.md''']

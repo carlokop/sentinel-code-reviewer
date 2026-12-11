@@ -78,3 +78,11 @@ Voeg `deploy/Caddyfile.snippet` toe aan de Caddyfile op de NAS (`/volume1/docker
 
 ## Aannames en keuzes om te bevestigen
 Zie `docs/plan.md`.
+
+## Geheimen-controle (alleen ontwikkeling)
+
+gitleaks draait lokaal, niet in de Docker-image (`.githooks` en `.gitleaks.toml` staan in `.dockerignore`).
+
+- `npm run secrets` scant de hele map.
+- Na `git init` en `npm install` zet `prepare` de pre-commit-hook aan (`core.hooksPath=.githooks`); die blokkeert commits met geheimen.
+- Vereist: `gitleaks` in je `PATH`.

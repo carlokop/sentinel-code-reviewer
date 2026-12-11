@@ -1,0 +1,7 @@
+#!/bin/sh
+# Blokkeert een commit als er geheimen in de gestagede wijzigingen zitten.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks niet gevonden; installeer het of ssla over met --no-verify" >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner

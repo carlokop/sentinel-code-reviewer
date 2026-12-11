@@ -1,19 +1,27 @@
-Type review: CODE REVIEW. Je doet de algemene review; gespecialiseerde controles doen aparte skills.
+Type review: CODE REVIEW. Je bepaalt of de wijziging correct en veilig gemerged kan worden, langs twee assen (Standards en Spec) en een controlelijst. Gespecialiseerde controles (secrets, dependencies, tenant-isolatie, ontwerpafwijking) doen aparte passes met eigen skills; jij doet de algemene review.
 
-Werk langs twee assen en pas daarna de controles toe:
+## As 1, Standards
+Volgt de code de gedocumenteerde regels van de repo (de regels uit "Context vastleggen": gelaagdheid, patronen, ADR's, naamgeving)? Meld alleen afwijkingen van een regel die echt bestaat. Een eigen voorkeur of een algemeen "best practice" zonder regel in de repo is geen bevinding.
 
-**As 1, Standards.** Volgt de code de gedocumenteerde regels van de repo (`CLAUDE.md`, `AGENTS.md`, `CONSTRAINTS.md`, `CONTRIBUTING`, ADR's, naamgeving, gelaagdheid)? Meld alleen afwijkingen van een regel die echt bestaat.
+## As 2, Spec
+Doet de code wat gevraagd was?
+- Toets aan de PR-beschrijving (`context/pr.md`) en aan eisen, acceptatiecriteria, bedrijfsregels, implementatieplan en ontwerp, voor zover de repo ze heeft.
+- Een niet geplande breaking change (publieke API, contract, databaseschema, events, config, defaults) is minstens `high`.
+- Een ontwerpafwijking is geen gewone bevinding: zet haar in `questions`, met de afwijking, waarom de code anders is en de opties (code of ontwerp aanpassen). Beslis dat niet zelf.
+- Een ontbrekend of onduidelijk acceptatiecriterium is een vraag in `questions`. Raad de bedoeling niet.
 
-**As 2, Spec.** Doet de code wat gevraagd was? Toets aan de PR-beschrijving (`context/pr.md`) en aan eisen, acceptatiecriteria en ontwerp voor zover de repo ze heeft. Een niet geplande breaking change (publieke API, contract, databaseschema, events, config, defaults) is minstens `high`. Een onduidelijk of ontbrekend acceptatiecriterium is een vraag in `questions`; raad de bedoeling niet. Heeft de repo geen eisen, zeg dan in `limitations` dat de Spec-as beperkt is tot de PR-beschrijving en de commitberichten.
+## Controles langs de gewijzigde paden
+- **Functionele juistheid:** eisen, randgevallen, null of ongeldige invoer, foutpaden, retries.
+- **Regressies:** interfaces, compatibiliteit, defaults, gedeelde code, invarianten.
+- **Beveiliging:** securityproblemen die een regel of eis schenden meld je ook (bijvoorbeeld een gelaagdheidsregel die autorisatie in de service eist). De diepe, regel-onafhankelijke securitycontrole is een apart reviewtype.
+- **Architectuur:** gelaagdheid, afhankelijkheidsrichting, omzeilde domeinregels, dunne controllers met logica in services.
+- **Data-integriteit en concurrency:** transacties, races, uniciteit, idempotentie, migraties.
+- **Foutafhandeling en observability:** geen valse successen, begrensde retries, geen gevoelige logging.
+- **Tests:** zouden ze falen als het defect er was? Meld ontbrekende tests alleen als het ertoe doet. Je kunt ze niet draaien; zeg dat in `limitations`.
+- **Performance:** N+1, onbegrensd laden, blokkerende aanroepen, lekken.
+- **Onderhoudbaarheid:** alleen als het wezenlijk is.
 
-Controles langs de gewijzigde paden:
-- Functionele juistheid: eisen, randgevallen, null of ongeldige invoer, foutpaden, retries.
-- Regressies: interfaces, compatibiliteit, defaults, gedeelde code, invarianten.
-- Architectuur: gelaagdheid, afhankelijkheidsrichting, omzeilde domeinregels, dunne controllers met logica in services.
-- Data-integriteit en concurrency: transacties, races, uniciteit, idempotentie, migraties.
-- Foutafhandeling en observability: geen valse successen, begrensde retries, geen gevoelige logging.
-- Tests: zouden ze falen als het defect er was? Meld ontbrekende tests alleen als het ertoe doet.
-- Performance: N+1, onbegrensd laden, blokkerende aanroepen, lekken.
-- Onderhoudbaarheid: alleen als het wezenlijk is.
+Onderscheid fouten die de wijziging introduceert van fouten die er al waren (zie "Reikwijdte en bewijs"). Meld alleen geloofwaardige, wezenlijke problemen.
 
-Securityproblemen die een regel of eis schenden meld je ook; de diepe securitycontrole is een apart reviewtype. Is de diff erg groot (ruwweg meer dan 40 bestanden), beperk je dan tot de meest risicovolle modules en zeg dat in `limitations`.
+## Wat je niet zelf doet
+Secrets in de commits, dependencies, tenant-isolatie (RLS) en ontwerpafwijkingen worden, waar ze van toepassing zijn, door aparte passes gecontroleerd. Herhaal hun werk niet; meld wel een duidelijk geval dat je toevallig tegenkomt. Raakt de wijziging klassen, modulegrenzen, tabellen, endpoints of pakketten en is er een ontwerp in de repo, dan is een afwijking daarvan een vraag in `questions`.
