@@ -14,8 +14,8 @@ Regelaantallen komen uit `wc -l` (stand: nu, zonder `node_modules`, `dist` en `p
 
 | Stap | Onderdeel | Regels | Status |
 |---|---|---|---|
-| 1 | 🔒 Webhook-ingang en server | 244 | Gedaan |
-| 2 | 🔒 Wachtrij en GitHub-client | 196 | Gedaan |
+| 1 | 🔒 Webhook-ingang en server | 244 | Gedaan, bevindingen open: ONVOLLEDIG (inhoudelijk OPMERKINGEN), P2 ×1, P3 ×7 ([rapport](docs/reviews/stap-01.md)) |
+| 2 | 🔒 Wachtrij en GitHub-client | 196 | Gedaan, bevindingen open: OPMERKINGEN, P3 ×9 ([rapport](docs/reviews/stap-02.md)) |
 | 3 | 🔒 Claude-aanroep (runner, adapter, fallback) | 190 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×5, P3 ×5 ([rapport](docs/reviews/stap-03.md)) |
 | 4 | 🔒 Reviewpipeline (checkout, range, diff, marker, verdict, format, context) | 295 | Gedaan, bevindingen open: WIJZIGINGEN GEVRAAGD, P1 ×1, P2 ×5, P3 ×4 ([rapport](docs/reviews/stap-04.md)) |
 | 5 | Job-orkestratie | 137 | Gedaan, bevindingen open: OPMERKINGEN, P2 ×2, P3 ×4 ([rapport](docs/reviews/stap-05.md)) |
@@ -27,11 +27,13 @@ Regelaantallen komen uit `wc -l` (stand: nu, zonder `node_modules`, `dist` en `p
 
 Totaal: ca. 2200 regels in 10 stappen, geen stap boven 400.
 
+**Herhalingsreview na de fixes** (`c86b705..ba02aa6`): OPMERKINGEN, P0 0 · P1 0 · P2 2 · P3 7 ([rapport](docs/reviews/stap-herhaling.md)). De P1 van stap 4 is opgelost.
+
 ---
 
 ## Stap 1 — 🔒 Webhook-ingang en server (244 regels)
 
-Status: **Gedaan** (2026-12-11)
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-01.md](docs/reviews/stap-01.md)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -45,13 +47,13 @@ Status: **Gedaan** (2026-12-11)
 
 Aandachtspunten: handtekening vóór parsen, geen payload of token in logs, 202 vóór verwerking, alleen één publiek endpoint.
 
-Bevindingen: niet in dit bestand vastgelegd.
+Bevindingen: zie het rapport hierboven.
 
 ---
 
 ## Stap 2 — 🔒 Wachtrij en GitHub-client (196 regels)
 
-Status: **Gedaan** (2026-12-11)
+Status: **Gedaan, bevindingen open** (2026-12-11), zie [docs/reviews/stap-02.md](docs/reviews/stap-02.md)
 
 | Bestand | Regels | Functies / onderdelen om te testen | Test |
 |---|---|---|---|
@@ -61,7 +63,7 @@ Status: **Gedaan** (2026-12-11)
 
 Aandachtspunten: SQL met parameters, atomair claimen, geen token in logs of fouttekst, rechten per aanroep.
 
-Bevindingen: niet in dit bestand vastgelegd.
+Bevindingen: zie het rapport hierboven.
 
 ---
 
