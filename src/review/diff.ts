@@ -8,7 +8,7 @@ export function parseDiffLines(patch: string): Map<string, Set<number>> {
     if (line.startsWith("diff --git ")) { file = null; inHunk = false; continue; }
     if (!inHunk && line.startsWith("+++ ")) {
       const p = line.slice(4);
-      file = p === "/dev/null" ? null : p.replace(/^b\//, "");
+      file = p === "/dev/null" ? null : p.replace(/\t.*$/, "").replace(/^b\//, ""); // git appends a tab after paths with a space
       if (file && !result.has(file)) result.set(file, new Set());
       continue;
     }

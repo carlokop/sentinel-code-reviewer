@@ -276,3 +276,53 @@ describe("POST /webhooks/github: verwerking", () => {
     expect(h.gh.unreact).toHaveBeenCalledWith(7, "carlokop/demo", "issue", 2021, 555);
   });
 });
+
+describe("POST /webhooks/github: grenzen", () => {
+  const postRaw = (raw: string, signature: string, delivery: string) =>
+    fetch(`${base}/webhooks/github`, { method: "POST", headers: { "content-type": "application/json", "x-github-event": "issue_comment", "x-github-delivery": delivery, "x-hub-signature-256": signature }, body: raw });
+
+  it("rekent de handtekening over de ruwe bytes, niet over opnieuw geserialiseerde JSON", async () => {
+    // Andere spaties, een geëscapete slash en een niet-ASCII-teken: JSON.stringify(JSON.parse(raw)) zou hier anders uitkomen.
+    const raw = JSON.stringify({ ...payload({ pr: 40 }), extra: "é" }, null, 3).replace("carlokop/demo", "carlokop\\/demo");
+    expect((await postRaw(raw, sign(raw), "raw-1")).status).toBe(202);
+    await waitFor(() => jobs().some((j) => j.pr === 40));
+  });
+
+  it("geeft 401 als een enkele byte van de body is veranderd", async () => {
+    const raw = JSON.stringify(payload({ pr: 41 }));
+    const tampered = raw.replace('"number":41', '"number":42');
+    expect(tampered).not.toBe(raw);
+    const count = jobs().length;
+    expect((await postRaw(tampered, sign(raw), "raw-2")).status).toBe(401);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(jobs().length).toBe(count);
+  });
+
+  it("weigert een body groter dan 1 MB met 413 en doet niets", async () => {
+    const raw = JSON.stringify({ ...payload({ pr: 42 }), pad: "x".repeat(1_100_000) });
+    const count = jobs().length;
+    expect((await postRaw(raw, sign(raw), "big-1")).status).toBe(413);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(jobs().length).toBe(count);
+  });
+
+  it("gebruikt het delivery-id los van de job-dedupe: hetzelfde id met een andere PR geeft geen tweede job", async () => {
+    expect((await post(payload({ pr: 43 }), { delivery: "same-id" })).status).toBe(202);
+    await waitFor(() => jobs().some((j) => j.pr === 43 && j.status === "done"));
+    expect((await post(payload({ pr: 44 }), { delivery: "same-id" })).status).toBe(202);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(jobs().some((j) => j.pr === 44)).toBe(false);
+  });
+
+  it("logt geen inhoud van de payload bij een verwerkingsfout", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...a) => { lines.push(a.join(" ")); });
+    try {
+      const raw = "ZEBRA-CANARY-niet-json";
+      expect((await postRaw(raw, sign(raw), "log-1")).status).toBe(202);
+      await waitFor(() => lines.some((l) => l.includes("mislukt")));
+    } finally { spy.mockRestore(); }
+    expect(lines.join("\n")).not.toMatch(/ZEBRA/);
+    expect(lines.join("\n")).not.toContain(SECRET);
+  });
+});

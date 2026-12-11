@@ -24,3 +24,14 @@ describe("decideRange", () => {
       .toEqual({ kind: "range", base: LAST.base, head: LAST.sha });
   });
 });
+
+describe("decideRange: welke sha wordt als voorouder getoetst", () => {
+  it("vraagt of de laatste geslaagde sha nog een voorouder is, niet een andere sha", () => {
+    const asked: string[] = [];
+    decideRange({ ...base, last: LAST, isAncestor: (s) => { asked.push(s); return true; } });
+    expect(asked).toEqual([LAST.sha]);
+    const r = decideRange({ ...base, last: LAST, isAncestor: (s) => s === LAST.sha });
+    expect(r).toMatchObject({ kind: "range", base: LAST.sha });
+    expect(decideRange({ ...base, last: LAST, isAncestor: (s) => s === MB })).toMatchObject({ base: MB, note: expect.any(String) });
+  });
+});

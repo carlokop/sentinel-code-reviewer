@@ -84,7 +84,8 @@ app.post("/webhooks/github", async (req, reply) => {
       if (rid && (st === "done" || st === "failed")) await gh.unreact(d.installation, d.repo, d.commentKind, d.commentId, rid).catch(() => {});
       worker.kick();
     } catch (e) {
-      log(`webhook-verwerking mislukt: ${e instanceof Error ? e.message : "onbekend"}`);
+      // A JSON parse error message quotes part of the payload: log only the error type for those.
+      log(`webhook-verwerking mislukt: ${e instanceof SyntaxError ? "ongeldige JSON" : e instanceof Error ? e.message : "onbekend"}`);
     }
   })();
 });

@@ -57,3 +57,17 @@ describe("verdict", () => {
     expect(r.limitations).toEqual(["geen scanner"]);
   });
 });
+
+describe("latestPassing: volgorde", () => {
+  it("kiest de nieuwste geslaagde review, ook als GitHub ze in een andere volgorde teruggeeft", () => {
+    const a = { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01T10:00:00Z" };
+    const b = { author: "sentinel[bot]", body: mk("code", "bbbbbbb", "approved"), submittedAt: "2026-01-02T10:00:00Z" };
+    expect(latestPassing([a, b], "code", "sentinel[bot]")?.sha).toBe("bbbbbbb");
+    expect(latestPassing([b, a], "code", "sentinel[bot]")?.sha).toBe("bbbbbbb");
+  });
+  it("slaat een nieuwere review met wijzigingen over en pakt de laatste geslaagde", () => {
+    const ok = { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01" };
+    const bad = { author: "sentinel[bot]", body: mk("code", "bbbbbbb", "changes"), submittedAt: "2026-01-02" };
+    expect(latestPassing([bad, ok], "code", "sentinel[bot]")?.sha).toBe("aaaaaaa");
+  });
+});

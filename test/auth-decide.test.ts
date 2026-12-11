@@ -42,3 +42,21 @@ describe("decide", () => {
     expect(decide("issue_comment", payload({ issue: { number: 7, state: "closed", pull_request: {} } }), cfg)).toMatchObject({ kind: "reply" });
   });
 });
+
+describe("decide: allowlist komt vóór alles wat de bot zou terugzeggen", () => {
+  const mallory = (o: any = {}) => payload({ comment: { ...payload().comment, user: { login: "mallory", type: "User" }, ...o } });
+  it("negeert een buitenstaander ook bij een ongeldig commando (geen reactie met tekst die hij zelf kiest)", () => {
+    expect(decide("issue_comment", mallory({ body: "@sentinel code review nonsense" }), cfg)).toEqual({ kind: "ignore" });
+  });
+  it("negeert een buitenstaander ook op een gesloten PR", () => {
+    expect(decide("issue_comment", { ...mallory(), issue: { number: 7, state: "closed", pull_request: {} } }, cfg)).toEqual({ kind: "ignore" });
+  });
+  it("laat MEMBER en COLLABORATOR van de allowlist toe, maar geen CONTRIBUTOR, NONE of FIRST_TIME_CONTRIBUTOR", () => {
+    for (const a of ["MEMBER", "COLLABORATOR", "OWNER"]) expect(decide("issue_comment", payload({ comment: { ...payload().comment, author_association: a } }), cfg).kind, a).toBe("enqueue");
+    for (const a of ["CONTRIBUTOR", "NONE", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN", undefined])
+      expect(decide("issue_comment", payload({ comment: { ...payload().comment, author_association: a } }), cfg).kind, String(a)).toBe("ignore");
+  });
+  it("negeert een bot-auteur van het commentaar, ook als de sender een gebruiker is", () => {
+    expect(decide("issue_comment", payload({ comment: { ...payload().comment, user: { login: "carlo", type: "Bot" } } }), cfg)).toEqual({ kind: "ignore" });
+  });
+});

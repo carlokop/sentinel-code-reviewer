@@ -95,3 +95,31 @@ describe("body size", () => {
     expect(r.body).not.toMatch(/niet getoond/);
   });
 });
+
+describe("parseDiffLines: meer dan het eenvoudige geval", () => {
+  const multi = [
+    "diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -1,2 +1,3 @@", " x", "+y", " z", "@@ -10,2 +11,3 @@", " p", "-q", "+q2", "+r",
+    "diff --git a/gone.ts b/gone.ts", "deleted file mode 100644", "--- a/gone.ts", "+++ /dev/null", "@@ -1 +0,0 @@", "-weg",
+    "diff --git a/old.ts b/new.ts", "similarity index 90%", "rename from old.ts", "rename to new.ts", "--- a/old.ts", "+++ b/new.ts", "@@ -1 +1,2 @@", " k", "+n",
+    "diff --git a/s p.ts b/s p.ts", "--- a/s p.ts\t", "+++ b/s p.ts\t", "@@ -1 +1 @@", "-a", "+b", "",
+  ].join("\n");
+  it("houdt per bestand de regels van elke hunk bij", () => {
+    const m = parseDiffLines(multi);
+    expect([...m.get("a.ts")!]).toEqual([1, 2, 3, 11, 12, 13]);
+  });
+  it("kent geen regels voor een verwijderd bestand, en gebruikt de nieuwe naam bij een hernoeming", () => {
+    const m = parseDiffLines(multi);
+    expect(m.has("gone.ts")).toBe(false);
+    expect(m.has("/dev/null")).toBe(false);
+    expect([...m.get("new.ts")!]).toEqual([1, 2]);
+    expect(m.has("old.ts")).toBe(false);
+  });
+  it("laat de tab achter een pad met spatie weg", () => {
+    expect([...parseDiffLines(multi).get("s p.ts")!]).toEqual([1]);
+  });
+  it("leest een toegevoegde regel die met +++ begint niet als bestandskop", () => {
+    const m = parseDiffLines(["diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -1 +1,2 @@", " x", "+++ b/evil.ts"].join("\n"));
+    expect(m.has("evil.ts")).toBe(false);
+    expect([...m.get("a.ts")!]).toEqual([1, 2]);
+  });
+});
