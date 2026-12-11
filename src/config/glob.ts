@@ -5,7 +5,11 @@ const esc = (s: string) => s.replace(/[.+^$()|\\/]/g, "\\$&");
  * (`.github/`, `.config/`), and matching ignores case: a PR author must not be able to dodge a skill with a path.
  * Supports `**`, `*`, `?`, `[abc]` / `[!abc]` and `{a,b}`.
  */
+const cache = new Map<string, RegExp>();
+
 export function globToRegExp(glob: string): RegExp {
+  const hit = cache.get(glob);
+  if (hit) return hit;
   let re = "";
   for (let i = 0; i < glob.length; ) {
     const c = glob[i]!;
@@ -24,7 +28,9 @@ export function globToRegExp(glob: string): RegExp {
       i = j + 1;
     } else { re += esc(c); i++; }
   }
-  return new RegExp(`^${re}$`, "i");
+  const compiled = new RegExp(`^${re}$`, "i");
+  cache.set(glob, compiled);
+  return compiled;
 }
 
 export const globMatch = (path: string, glob: string): boolean => globToRegExp(glob).test(path);
