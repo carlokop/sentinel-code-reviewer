@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_call:   # hergebruikt door deploy.yml (tag-release)
 
 permissions:
   contents: read

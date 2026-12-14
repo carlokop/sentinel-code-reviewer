@@ -1,7 +1,7 @@
 services:
   sentinel:
-    build: .
-    image: sentinel:local
+    build: .   # alleen voor lokaal bouwen; op de NAS komt het image uit GHCR (deploy/ci-deploy.sh)
+    image: ghcr.io/carlokop/sentinel-code-reviewer:${SENTINEL_TAG:-production}
     container_name: sentinel
     restart: unless-stopped
     env_file: .env
