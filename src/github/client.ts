@@ -30,7 +30,13 @@ export function createGithubClient(appId: string, privateKey: string): GithubCli
     },
     async listReviews(inst, repo, pr) {
       const o: any = await kit(inst);
-      const rows = await o.paginate("GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews", { ...split(repo), pull_number: pr, per_page: 100 });
+      // @octokit/app levert geen paginate-plugin mee: zelf pagineren met request (100 per pagina, tot een korte pagina).
+      const rows: any[] = [];
+      for (let page = 1; ; page++) {
+        const { data } = await o.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews", { ...split(repo), pull_number: pr, per_page: 100, page });
+        rows.push(...data);
+        if (data.length < 100) break;
+      }
       return rows.map((r: any) => ({ author: r.user?.login ?? "", body: r.body ?? "", submittedAt: r.submitted_at ?? "" }));
     },
     async createReview(inst, repo, pr, a) {
