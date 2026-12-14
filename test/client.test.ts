@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { formatMarker, parseMarker } from "../src/review/marker.js";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), paginate: vi.fn(), auth: vi.fn() }));
+const h = vi.hoisted(() => ({ request: vi.fn(), auth: vi.fn() }));
 vi.mock("@octokit/app", () => ({
   App: class {
-    async getInstallationOctokit() { return { request: h.request, paginate: h.paginate, auth: h.auth }; }
+    async getInstallationOctokit() { return { request: h.request, auth: h.auth }; }
   },
 }));
 const { createGithubClient } = await import("../src/github/client.js");
@@ -13,7 +13,7 @@ const gh = createGithubClient("1", "key");
 const marker = formatMarker({ type: "code", sha: "abcdef1", base: "1234567", verdict: "approved" });
 const err = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
 
-beforeEach(() => { h.request.mockReset(); h.paginate.mockReset(); h.auth.mockReset(); });
+beforeEach(() => { h.request.mockReset(); h.auth.mockReset(); });
 
 describe("createReview", () => {
   const comments = [{ path: "src/a.ts", line: 3, side: "RIGHT", body: "let op" }];
@@ -82,10 +82,19 @@ describe("overige aanroepen", () => {
     expect(await gh.getPull(1, "o/r", 5)).toEqual({ state: "open", headSha: "abc", baseRef: "main", title: "", body: "" });
   });
   it("vertaalt reviews naar auteur, tekst en tijdstip", async () => {
-    h.paginate.mockResolvedValue([{ user: { login: "sentinel[bot]" }, body: "x", submitted_at: "2026-01-01" }, { user: null, body: null, submitted_at: null }]);
+    h.request.mockResolvedValue({ data: [{ user: { login: "sentinel[bot]" }, body: "x", submitted_at: "2026-01-01" }, { user: null, body: null, submitted_at: null }] });
     expect(await gh.listReviews(1, "o/r", 5)).toEqual([
       { author: "sentinel[bot]", body: "x", submittedAt: "2026-01-01" },
       { author: "", body: "", submittedAt: "" },
     ]);
+    expect(h.request).toHaveBeenCalledTimes(1);
+  });
+  it("leest alle pagina's reviews (geen paginate-plugin beschikbaar)", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ user: { login: `u${i}` }, body: "", submitted_at: "" }));
+    h.request.mockResolvedValueOnce({ data: full }).mockResolvedValueOnce({ data: [{ user: { login: "laatste" }, body: "", submitted_at: "" }] });
+    const rows = await gh.listReviews(1, "o/r", 5);
+    expect(rows).toHaveLength(101);
+    expect(rows[100]!.author).toBe("laatste");
+    expect(h.request.mock.calls.map((c) => c[1].page)).toEqual([1, 2]);
   });
 });
