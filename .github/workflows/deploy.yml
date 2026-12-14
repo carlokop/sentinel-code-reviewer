@@ -1,0 +1,99 @@
+# Productie-deploy: alleen bij een git-tag vX.Y.Z op een commit die op master ligt (of handmatig).
+# Zelfde opzet als carlokop_nextjs: guard → image naar GHCR → SSH naar de NAS.
+name: Deploy
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  guard-master:
+    name: Tag moet op master liggen
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git config http.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git fetch -q origin master "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA"
+      - run: |
+          set -eu
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || {
+            echo "Deploy geweigerd: $GITHUB_SHA zit niet op origin/master." >&2; exit 1; }
+
+  checks:
+    name: CI (lint, test, security)
+    needs: [guard-master]
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  image:
+    name: Build & push GHCR image
+    needs: [checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      - name: Checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git config http.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git fetch -q origin master "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:production
+
+  deploy:
+    name: Deploy naar de NAS
+    needs: [image]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: SSH naar de NAS, deploy-script met de tag
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          SSH_PORT: ${{ vars.PROD_SSH_PORT }}
+          KNOWN_HOSTS: ${{ vars.PROD_SSH_KNOWN_HOSTS }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # Het script op de NAS valideert de tag opnieuw (alleen vX.Y.Z).
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            "$SSH_USER@$SSH_HOST" /volume1/docker/sentinel-ci-deploy.sh "$TAG"
