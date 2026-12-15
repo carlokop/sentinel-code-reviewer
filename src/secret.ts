@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 export function readSecret(name: string, env: NodeJS.ProcessEnv = process.env, opts: { minLength?: number } = {}): string {
   const file = env[`${name}_FILE`];
   const value = file ? readFileSync(file, "utf8").trim() : env[name]?.trim();
-  if (value === undefined) throw new Error(`env ${name} ontbreekt`);
-  if (!value) throw new Error(`${name} is leeg`);
-  if (opts.minLength && value.length < opts.minLength) throw new Error(`${name} is te kort (minimaal ${opts.minLength} tekens)`);
+  if (value === undefined) throw new Error(`env ${name} is missing`);
+  if (!value) throw new Error(`${name} is empty`);
+  if (opts.minLength && value.length < opts.minLength) throw new Error(`${name} is too short (minimum ${opts.minLength} characters)`);
   return value;
 }

@@ -24,11 +24,11 @@ export function skillApplies(skill: Pick<Skill, "paths">, changedFiles: string[]
 export function parseSkill(text: string, models: Record<string, string>, dir: string): Skill {
   const { data, body } = splitFrontmatter(text);
   const where = `skill ${dir}`;
-  if (typeof data.name !== "string" || !data.name) throw new Error(`${where}: 'name' ontbreekt`);
-  if (typeof data.description !== "string") throw new Error(`${where}: 'description' ontbreekt`);
+  if (typeof data.name !== "string" || !data.name) throw new Error(`${where}: 'name' is missing`);
+  if (typeof data.description !== "string") throw new Error(`${where}: 'description' is missing`);
   const types = data.types;
   if (!Array.isArray(types) || !types.length || types.some((x) => x !== "code" && x !== "security"))
-    throw new Error(`${where}: 'types' moet een lijst van code en/of security zijn`);
+    throw new Error(`${where}: 'types' must be a list of code and/or security`);
   const skill: Skill = { name: data.name, description: data.description, types: types as ReviewType[], body: body.trim() };
   if (data.model !== undefined) {
     const id = typeof data.model === "string" && Object.hasOwn(models, data.model) ? models[data.model] : undefined;
@@ -36,12 +36,12 @@ export function parseSkill(text: string, models: Record<string, string>, dir: st
     skill.model = id;
   }
   if (data.effort !== undefined) {
-    if (!isEffort(data.effort)) throw new Error(`${where}: ongeldige effort '${data.effort}'`);
+    if (!isEffort(data.effort)) throw new Error(`${where}: invalid effort '${data.effort}'`);
     skill.effort = data.effort;
   }
   if (data.paths !== undefined) {
     if (!Array.isArray(data.paths) || !data.paths.length || data.paths.some((p) => typeof p !== "string"))
-      throw new Error(`${where}: 'paths' moet een lijst met glob-patronen zijn`);
+      throw new Error(`${where}: 'paths' must be a list of glob patterns`);
     skill.paths = data.paths as string[];
   }
   if (data.fallback !== undefined) skill.fallback = resolveRef(data.fallback, models, `${where}.fallback`);
@@ -58,7 +58,7 @@ export function loadSkills(dir: string, cfg: AgentConfig): Skill[] {
     try { isDir = statSync(join(dir, entry.name)).isDirectory(); } catch { /* kapotte symlink */ }
     if (!isDir) continue;
     const file = join(dir, entry.name, "SKILL.md");
-    if (!existsSync(file)) throw new Error(`skill ${entry.name}: SKILL.md ontbreekt (typfout in de bestandsnaam?)`);
+    if (!existsSync(file)) throw new Error(`skill ${entry.name}: SKILL.md is missing (typo in the file name?)`);
     skills.push(parseSkill(readFileSync(file, "utf8"), cfg.models, entry.name));
   }
   const names = new Set<string>();

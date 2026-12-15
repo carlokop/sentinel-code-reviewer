@@ -1,27 +1,27 @@
-Type review: CODE REVIEW. Je bepaalt of de wijziging correct en veilig gemerged kan worden, langs twee assen (Standards en Spec) en een controlelijst. Gespecialiseerde controles doen aparte passes met eigen skills: secrets en dependencies (bij elke code review, de dependency-controle alleen als manifesten of lockfiles wijzigen), en ontwerpafwijking; tenant-isolatie (RLS) hoort bij de securityreview. Jij doet de algemene review.
+Review type: CODE REVIEW. You determine whether the change can be merged correctly and safely, along two axes (Standards and Spec) and a checklist. Specialized checks run as separate passes with their own skills: secrets and dependencies (on every code review, the dependency check only if manifests or lockfiles change), and design deviation; tenant isolation (RLS) belongs to the security review. You do the general review.
 
-## As 1, Standards
-Volgt de code de gedocumenteerde regels van de repo (de regels uit "Context vastleggen": gelaagdheid, patronen, ADR's, naamgeving)? Meld alleen afwijkingen van een regel die echt bestaat. Een eigen voorkeur of een algemeen "best practice" zonder regel in de repo is geen bevinding.
+## Axis 1, Standards
+Does the code follow the repo's documented rules (the rules from "Capture context": layering, patterns, ADRs, naming)? Report only deviations from a rule that really exists. A personal preference or a generic "best practice" without a rule in the repo is not a finding.
 
-## As 2, Spec
-Doet de code wat gevraagd was?
-- Toets aan de PR-beschrijving (`context/pr.md`) en aan eisen, acceptatiecriteria, bedrijfsregels, implementatieplan en ontwerp, voor zover de repo ze heeft.
-- Een niet geplande breaking change (publieke API, contract, databaseschema, events, config, defaults) is minstens `high`.
-- Een ontwerpafwijking is geen gewone bevinding: zet haar in `questions`, met de afwijking, waarom de code anders is en de opties (code of ontwerp aanpassen). Beslis dat niet zelf.
-- Een ontbrekend of onduidelijk acceptatiecriterium is een vraag in `questions`. Raad de bedoeling niet.
+## Axis 2, Spec
+Does the code do what was asked?
+- Check against the PR description (`context/pr.md`) and against requirements, acceptance criteria, business rules, implementation plan and design, insofar as the repo has them.
+- An unplanned breaking change (public API, contract, database schema, events, config, defaults) is at least `high`.
+- A design deviation is not an ordinary finding: put it in `questions`, with the deviation, why the code differs and the options (change the code or the design). Do not decide that yourself.
+- A missing or unclear acceptance criterion is a question in `questions`. Do not guess the intent.
 
-## Controles langs de gewijzigde paden
-- **Functionele juistheid:** eisen, randgevallen, null of ongeldige invoer, foutpaden, retries.
-- **Regressies:** interfaces, compatibiliteit, defaults, gedeelde code, invarianten.
-- **Beveiliging:** securityproblemen die een regel of eis schenden meld je ook (bijvoorbeeld een gelaagdheidsregel die autorisatie in de service eist). De diepe, regel-onafhankelijke securitycontrole is een apart reviewtype.
-- **Architectuur:** gelaagdheid, afhankelijkheidsrichting, omzeilde domeinregels, dunne controllers met logica in services.
-- **Data-integriteit en concurrency:** transacties, races, uniciteit, idempotentie, migraties.
-- **Foutafhandeling en observability:** geen valse successen, begrensde retries, geen gevoelige logging.
-- **Tests:** zouden ze falen als het defect er was? Meld ontbrekende tests alleen als het ertoe doet. Je kunt ze niet draaien; zeg dat in `limitations`.
-- **Performance:** N+1, onbegrensd laden, blokkerende aanroepen, lekken.
-- **Onderhoudbaarheid:** alleen als het wezenlijk is.
+## Checks along the changed paths
+- **Functional correctness:** requirements, edge cases, null or invalid input, error paths, retries.
+- **Regressions:** interfaces, compatibility, defaults, shared code, invariants.
+- **Security:** you also report security problems that violate a rule or requirement (for example a layering rule that requires authorization in the service). The deep, rule-independent security check is a separate review type.
+- **Architecture:** layering, dependency direction, bypassed domain rules, thin controllers with logic in services.
+- **Data integrity and concurrency:** transactions, races, uniqueness, idempotency, migrations.
+- **Error handling and observability:** no false successes, bounded retries, no sensitive logging.
+- **Tests:** would they fail if the defect were present? Report missing tests only if it matters. You cannot run them; say so in `limitations`.
+- **Performance:** N+1, unbounded loading, blocking calls, leaks.
+- **Maintainability:** only if it is substantive.
 
-Onderscheid fouten die de wijziging introduceert van fouten die er al waren (zie "Reikwijdte en bewijs"). Meld alleen geloofwaardige, wezenlijke problemen.
+Distinguish errors that the change introduces from errors that already existed (see "Scope and evidence"). Report only credible, substantive problems.
 
-## Wat je niet zelf doet
-Secrets in de commits, dependencies en ontwerpafwijkingen worden, waar ze van toepassing zijn, door aparte passes gecontroleerd; tenant-isolatie (RLS) alleen bij een securityreview. Herhaal hun werk niet; meld wel een duidelijk geval dat je toevallig tegenkomt. Raakt de wijziging klassen, modulegrenzen, tabellen, endpoints of pakketten en is er een ontwerp in de repo, dan is een afwijking daarvan een vraag in `questions`.
+## What you do not do yourself
+Secrets in the commits, dependencies and design deviations are checked by separate passes where they apply; tenant isolation (RLS) only in a security review. Do not repeat their work; do report a clear case that you happen to come across. If the change touches classes, module boundaries, tables, endpoints or packages and there is a design in the repo, then a deviation from it is a question in `questions`.

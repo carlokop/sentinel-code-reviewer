@@ -42,6 +42,6 @@ export function decide(event: string, payload: any, cfg: DecideConfig): Decision
   if (!parsed) return ignore;
   const target = { repo, pr, installation };
   if (parsed.kind === "invalid") return { kind: "reply", ...target, text: `Sentinel: ${parsed.reason}` };
-  if (state && state !== "open") return { kind: "reply", ...target, text: "Sentinel: deze pull request is gesloten; er wordt niet gereviewd." };
+  if (state && state !== "open") return { kind: "reply", ...target, text: "Sentinel: this pull request is closed; it will not be reviewed." };
   return { kind: "enqueue", ...target, command: parsed.command, commentId: c.id, commentKind };
 }

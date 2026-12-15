@@ -13,7 +13,7 @@ const repo = () => { const d = tmp(); sh(d, "init", "-q", "-b", "main"); return 
 describe("removeSymlinks", () => {
   it("removes nested links to files and directories, leaves real files and .git alone", async () => {
     const outside = tmp();
-    writeFileSync(join(outside, "secret"), "geheim");
+    writeFileSync(join(outside, "secret"), "secret");
     const d = tmp();
     mkdirSync(join(d, ".git"));
     mkdirSync(join(d, "a/b"), { recursive: true });
@@ -26,7 +26,7 @@ describe("removeSymlinks", () => {
     for (const p of ["top-link", "a/b/deep-link", "dir-link"]) expect(existsSync(join(d, p)), p).toBe(false);
     expect(readFileSync(join(d, "a/real.txt"), "utf8")).toBe("ok");
     expect(lstatSync(join(d, ".git/keep-link")).isSymbolicLink()).toBe(true);
-    expect(readFileSync(join(outside, "secret"), "utf8")).toBe("geheim");
+    expect(readFileSync(join(outside, "secret"), "utf8")).toBe("secret");
   });
 });
 

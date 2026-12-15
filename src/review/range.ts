@@ -28,6 +28,6 @@ export function decideRange(args: {
     kind: "range",
     base: mergeBase,
     head,
-    note: `Vorige geslaagde review (\`${last.sha.slice(0, 7)}\`) is geen voorouder meer van de huidige head (force-push); de volledige PR is opnieuw gereviewd.`,
+    note: `Previous passing review (\`${last.sha.slice(0, 7)}\`) is no longer an ancestor of the current head (force-push); the whole PR was reviewed again.`,
   };
 }

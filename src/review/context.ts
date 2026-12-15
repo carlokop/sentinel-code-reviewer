@@ -10,7 +10,7 @@ export const DEPENDENCY_GLOBS = [
 
 const MAX_CONTEXT_BYTES = 2_000_000;
 
-export const TRUNCATION_MARK = "[... afgekapt: te groot ...]";
+export const TRUNCATION_MARK = "[... truncated: too large ...]";
 
 export function capText(text: string, max = MAX_CONTEXT_BYTES): string {
   if (Buffer.byteLength(text) <= max) return text;
@@ -34,13 +34,13 @@ export async function normFiles(git: Git, baseRef = "refs/remotes/origin/base"):
     try {
       const out = await git.git("ls-tree", "-r", "--name-only", baseRef, "--", d);
       paths.push(...out.split("\n").filter((p) => p.endsWith(".md")));
-    } catch { /* geen map */ }
+    } catch { /* no such directory */ }
   }
   const files: Record<string, string> = {};
   for (const p of paths.slice(0, MAX_NORM_FILES)) {
     try {
       files[p] = (await git.git("show", `${baseRef}:${p}`)).slice(0, MAX_NORM_BYTES);
-    } catch { /* bestaat niet op de basisbranch */ }
+    } catch { /* does not exist on the base branch */ }
   }
   return files;
 }

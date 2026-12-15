@@ -16,7 +16,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      # actions/checkout does not support sha256 repositories, so fetch manually
       - name: Checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,7 +36,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      # actions/checkout does not support sha256 repositories, so fetch manually
       - name: Checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,7 +55,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      # actions/checkout does not support sha256 repositories, so fetch manually
       - name: Checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +74,7 @@ jobs:
   security-tests:
     runs-on: ubuntu-latest
     steps:
-      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      # actions/checkout does not support sha256 repositories, so fetch manually
       - name: Checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,10 +88,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      # handtekening, allowlist, secrets, markervervalsing, sanitizing, runner-isolatie, git-hardening
+      # signature, allowlist, secrets, marker forgery, sanitizing, runner isolation, git hardening
       - run: npm run test:security
       - run: npm run audit
-      # gitleaks-action begrijpt de bereikbepaling bij sha256 niet; de binary uit de officiële image werkt wel
+      # gitleaks-action cannot determine the range on sha256; the binary from the official image does work
       - name: gitleaks
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --redact --no-banner
 
@@ -101,7 +101,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      # actions/checkout does not support sha256 repositories, so fetch manually
       - name: Checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,7 +112,7 @@ jobs:
           git config http.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git fetch -q --depth=1 origin "$SHA"
           git checkout -q FETCH_HEAD
-      - name: Scan bestanden en dependencies (fs)
+      - name: Scan files and dependencies (fs)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
@@ -120,7 +120,7 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: Bouw image
+      - name: Build image
         run: docker build -t sentinel:ci .
       - name: Scan image
         uses: aquasecurity/trivy-action@v0.36.0

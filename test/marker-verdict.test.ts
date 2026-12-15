@@ -47,25 +47,25 @@ describe("verdict", () => {
   });
   it("merges passes, dedupes and orders by severity", () => {
     const r = mergePasses([
-      { summary: "A", findings: [f("low", { title: "x" }), f("critical", { title: "y" })], questions: ["q1"], limitations: ["geen scanner"] },
-      { summary: "B", findings: [f("low", { title: "X" })], questions: ["q1", "q2"], limitations: ["geen scanner"] },
+      { summary: "A", findings: [f("low", { title: "x" }), f("critical", { title: "y" })], questions: ["q1"], limitations: ["no scanner"] },
+      { summary: "B", findings: [f("low", { title: "X" })], questions: ["q1", "q2"], limitations: ["no scanner"] },
     ]);
     expect(r.findings.map((x) => x.severity)).toEqual(["critical", "low"]);
     expect(r.verdict).toBe("changes");
     expect(r.summary).toBe("A\n\nB");
     expect(r.questions).toEqual(["q1", "q2"]);
-    expect(r.limitations).toEqual(["geen scanner"]);
+    expect(r.limitations).toEqual(["no scanner"]);
   });
 });
 
-describe("latestPassing: volgorde", () => {
-  it("kiest de nieuwste geslaagde review, ook als GitHub ze in een andere volgorde teruggeeft", () => {
+describe("latestPassing: ordering", () => {
+  it("picks the newest passing review, even if GitHub returns them in a different order", () => {
     const a = { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01T10:00:00Z" };
     const b = { author: "sentinel[bot]", body: mk("code", "bbbbbbb", "approved"), submittedAt: "2026-01-02T10:00:00Z" };
     expect(latestPassing([a, b], "code", "sentinel[bot]")?.sha).toBe("bbbbbbb");
     expect(latestPassing([b, a], "code", "sentinel[bot]")?.sha).toBe("bbbbbbb");
   });
-  it("slaat een nieuwere review met wijzigingen over en pakt de laatste geslaagde", () => {
+  it("skips a newer review with changes and takes the last passing one", () => {
     const ok = { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01" };
     const bad = { author: "sentinel[bot]", body: mk("code", "bbbbbbb", "changes"), submittedAt: "2026-01-02" };
     expect(latestPassing([bad, ok], "code", "sentinel[bot]")?.sha).toBe("aaaaaaa");

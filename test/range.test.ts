@@ -25,8 +25,8 @@ describe("decideRange", () => {
   });
 });
 
-describe("decideRange: welke sha wordt als voorouder getoetst", () => {
-  it("vraagt of de laatste geslaagde sha nog een voorouder is, niet een andere sha", () => {
+describe("decideRange: which sha is tested as ancestor", () => {
+  it("asks whether the last passing sha is still an ancestor, not another sha", () => {
     const asked: string[] = [];
     decideRange({ ...base, last: LAST, isAncestor: (s) => { asked.push(s); return true; } });
     expect(asked).toEqual([LAST.sha]);

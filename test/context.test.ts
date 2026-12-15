@@ -23,22 +23,22 @@ describe("normFiles", () => {
     const sh = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir, stdio: "ignore" });
     sh("init", "-q");
     mkdirSync(join(dir, "docs/adr"), { recursive: true });
-    writeFileSync(join(dir, "CLAUDE.md"), "regel: BASIS");
+    writeFileSync(join(dir, "CLAUDE.md"), "rule: BASE");
     writeFileSync(join(dir, "GLOSSARY.md"), "term");
-    writeFileSync(join(dir, "docs/adr/0001-x.md"), "besluit");
-    writeFileSync(join(dir, "README.md"), "geen norm");
+    writeFileSync(join(dir, "docs/adr/0001-x.md"), "decision");
+    writeFileSync(join(dir, "README.md"), "no norm");
     sh("add", "-A"); sh("commit", "-q", "-m", "base");
     sh("update-ref", "refs/remotes/origin/base", "HEAD");
     // the PR head weakens the rule: the norm must still come from the base
-    writeFileSync(join(dir, "CLAUDE.md"), "regel: VERSOEPELD");
+    writeFileSync(join(dir, "CLAUDE.md"), "rule: SOFTENED");
     sh("commit", "-qam", "pr");
     git = new Git(dir);
   });
   it("reads the rule files from the base branch, not from the PR head", async () => {
     const n = await normFiles(git);
-    expect(n["CLAUDE.md"]).toBe("regel: BASIS");
+    expect(n["CLAUDE.md"]).toBe("rule: BASE");
     expect(n["GLOSSARY.md"]).toBe("term");
-    expect(n["docs/adr/0001-x.md"]).toBe("besluit");
+    expect(n["docs/adr/0001-x.md"]).toBe("decision");
   });
   it("skips files that do not exist and files that are no norm", async () => {
     const n = await normFiles(git);

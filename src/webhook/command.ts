@@ -28,15 +28,15 @@ export function parseCommand(body: string, botName: string, aliases: string[]): 
     for (const raw of (m[2] ?? "").trim().split(/\s+/).filter(Boolean)) {
       const tok = raw.toLowerCase();
       if ((EFFORTS as readonly string[]).includes(tok)) {
-        if (command.effort) return { kind: "invalid", reason: `effort twee keer opgegeven (\`${raw}\`)` };
+        if (command.effort) return { kind: "invalid", reason: `effort given twice (\`${raw}\`)` };
         command.effort = tok as Effort;
       } else if (aliases.includes(tok)) {
-        if (command.modelAlias) return { kind: "invalid", reason: `model twee keer opgegeven (\`${raw}\`)` };
+        if (command.modelAlias) return { kind: "invalid", reason: `model given twice (\`${raw}\`)` };
         command.modelAlias = tok;
       } else {
         return {
           kind: "invalid",
-          reason: `onbekende optie \`${raw.slice(0, 40)}\`. Modellen: ${aliases.map((a) => `\`${a}\``).join(", ")}. Effort: ${EFFORTS.map((e) => `\`${e}\``).join(", ")}.`,
+          reason: `unknown option \`${raw.slice(0, 40)}\`. Models: ${aliases.map((a) => `\`${a}\``).join(", ")}. Effort: ${EFFORTS.map((e) => `\`${e}\``).join(", ")}.`,
         };
       }
     }

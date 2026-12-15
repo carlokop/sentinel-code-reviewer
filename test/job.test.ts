@@ -6,7 +6,7 @@ import { loadAgents } from "../src/config/agents.js";
 import { loadSkills } from "../src/config/skills.js";
 import { formatMarker, parseMarker } from "../src/review/marker.js";
 
-// De buitenwereld is nep: git (een scriptbare Git-klasse), de Claude-CLI en GitHub. De orkestratie in job.ts is echt.
+// The outside world is fake: git (a scriptable Git class), the Claude CLI and GitHub. The orchestration in job.ts is real.
 const h = vi.hoisted(() => ({
   gitCalls: [] as string[][],
   gitHomes: [] as (string | undefined)[],
@@ -30,7 +30,7 @@ vi.mock("../src/review/checkout.js", async (orig) => {
       if (args.includes("--name-only")) return (args.some((a) => a.startsWith(":(exclude") ) ? h.files : h.all).join("\n") + "\n";
       if (args[0] === "diff") { if (h.diffError) throw h.diffError; return h.patch; }
       if (args[0] === "log") return args.includes("-p") ? "" : "abc1234 t: commit\n";
-      throw new Error("onbekend git-commando in test: " + args.join(" "));
+      throw new Error("unknown git command in test: " + args.join(" "));
     }
     async ok(...args: string[]) { try { await this.git(...args); return true; } catch { return false; } }
   }
@@ -73,19 +73,19 @@ beforeEach(() => {
   h.runClaude.mockImplementation(async () => okOut);
 });
 
-describe("runJob: een gewone review", () => {
-  it("plaatst één review met een marker, draait basis- en skillpasses en ruimt alles op", async () => {
+describe("runJob: a regular review", () => {
+  it("posts one review with a marker, runs the base and skill passes and cleans everything up", async () => {
     await run();
     expect(gh.createReview).toHaveBeenCalledTimes(1);
     const review = (gh.createReview.mock.calls[0] as any[])[3];
     expect(review.commitId).toBe(HEAD);
     expect(parseMarker(review.body)).toMatchObject({ type: "code", sha: HEAD, verdict: "approved" });
-    expect(calls()).toHaveLength(3); // basis + secrets-detectie + design-drift (dependency-audit: geen manifest)
+    expect(calls()).toHaveLength(3); // base + secrets-detection + design-drift (dependency-audit: no manifest)
     expect(readdirSync(workDir)).toEqual([]);
     expect(gh.unreact).toHaveBeenCalledWith(1, "o/r", "issue", 9, 77);
   });
 
-  it("geeft Claude alleen ws/ als werkmap; HOME van Claude en van git liggen daarbuiten", async () => {
+  it("gives Claude only ws/ as working directory; the HOME of Claude and of git lie outside it", async () => {
     await run();
     const [opts, , cwd] = calls()[0]!;
     expect(cwd.endsWith("/ws")).toBe(true);
@@ -95,57 +95,57 @@ describe("runJob: een gewone review", () => {
     expect(String(h.gitHomes[0]).startsWith(cwd)).toBe(false);
   });
 
-  it("geeft elke pass de juiste systeemprompt: de basis het type, een skill alleen zijn eigen tekst", async () => {
+  it("gives each pass the right system prompt: the base pass the type prompt, a skill only its own text", async () => {
     await run();
     const systems = calls().map((c) => c[3] as string);
     const base = systems[0]!;
     expect(base).toContain(agents.instructions);
     expect(base).toContain("CODE-PROMPT");
-    expect(base).toContain("ONBETROUWBARE invoer");
-    const secrets = skills.find((s) => s.name === "secrets-detectie")!;
+    expect(base).toContain("UNTRUSTED input");
+    const secrets = skills.find((s) => s.name === "secrets-detection")!;
     const skillSystem = systems.find((s) => s.includes(secrets.body.slice(0, 80)))!;
     expect(skillSystem).not.toContain("CODE-PROMPT");
-    expect(skillSystem).toContain("ONBETROUWBARE invoer");
+    expect(skillSystem).toContain("UNTRUSTED input");
   });
 
-  it("meldt een skill die niet draaide omdat geen bestand bij zijn paden past, en draait hem wel als er een manifest wijzigt", async () => {
+  it("reports a skill that did not run because no file matches its paths, and does run it when a manifest changes", async () => {
     await run();
-    expect((gh.createReview.mock.calls[0] as any[])[3].body).toMatch(/Niet gedraaid[^\n]*dependency-audit/);
+    expect((gh.createReview.mock.calls[0] as any[])[3].body).toMatch(/Not run[^\n]*dependency-audit/);
     gh.createReview.mockClear(); h.runClaude.mockClear();
     h.files = h.all = ["src/a.ts", "package.json"];
     await run();
     expect(calls()).toHaveLength(4);
-    expect((gh.createReview.mock.calls[0] as any[])[3].body).not.toMatch(/Niet gedraaid[^\n]*dependency-audit/);
+    expect((gh.createReview.mock.calls[0] as any[])[3].body).not.toMatch(/Not run[^\n]*dependency-audit/);
   });
 
-  it("blokkeert een skill-pass met een limiet niet voor de rest: de fallback-lock geldt per job", async () => {
+  it("a limit on a skill pass does not block the rest: the fallback lock applies per job", async () => {
     h.files = h.all = ["src/a.ts", "db/migrations/1.sql"];
     h.runClaude.mockImplementation(async (_o: any, spec: any) => (spec.model === "claude-fable-5-2" ? { ok: false, reason: "limit", detail: "x" } : okOut));
     await run({ type: "security" });
     const models = calls().map((c) => c[1].model as string);
-    expect(models.filter((m) => m === "claude-fable-5-2")).toHaveLength(1); // rls erft fable, maar slaat het over
-    expect((gh.createReview.mock.calls[0] as any[])[3].body).toMatch(/fallback gebruikt/);
-    // een volgende job begint weer met het standaardmodel
+    expect(models.filter((m) => m === "claude-fable-5-2")).toHaveLength(1); // rls inherits fable, but skips it
+    expect((gh.createReview.mock.calls[0] as any[])[3].body).toMatch(/fallback used/);
+    // the next job starts with the default model again
     h.runClaude.mockClear();
     await run({ type: "security", id: 2 });
     expect(calls()[0]![1].model).toBe("claude-fable-5-2");
   });
 });
 
-describe("runJob: wanneer er niet gereviewd wordt", () => {
-  it("meldt een gesloten PR zonder te checken uit", async () => {
+describe("runJob: when nothing is reviewed", () => {
+  it("reports a closed PR without checking out", async () => {
     gh.getPull.mockResolvedValue({ state: "closed", headSha: HEAD, baseRef: "main", title: "", body: "" });
     await run();
-    expect(said().join()).toMatch(/gesloten/);
+    expect(said().join()).toMatch(/closed/);
     expect(h.checkoutPull).not.toHaveBeenCalled();
     expect(readdirSync(workDir)).toEqual([]);
     expect(gh.unreact).toHaveBeenCalled();
   });
 
-  it("meldt 'geen nieuwe commits' zonder pass; met een override draait de review opnieuw over hetzelfde bereik", async () => {
+  it("reports 'no new commits' without a pass; with an override the review runs again over the same range", async () => {
     gh.listReviews.mockResolvedValue([{ author: "sentinel[bot]", body: formatMarker({ type: "code", sha: HEAD, base: "b".repeat(40), verdict: "approved" }), submittedAt: "2026-01-01" }]);
     await run();
-    expect(said().join()).toMatch(/geen nieuwe commits/);
+    expect(said().join()).toMatch(/no new commits/);
     expect(h.runClaude).not.toHaveBeenCalled();
     expect(readdirSync(workDir)).toEqual([]);
     await run({ effort: "high" });
@@ -153,23 +153,23 @@ describe("runJob: wanneer er niet gereviewd wordt", () => {
     expect(h.gitCalls.some((a) => a.includes(`${"b".repeat(40)}..${HEAD}`))).toBe(true);
   });
 
-  it("weigert een onbekend model-alias met een duidelijke melding", async () => {
-    await expect(run({ modelAlias: "bestaat_niet" })).rejects.toBeInstanceOf(UserFacingError);
-    expect(said().join()).toMatch(/onbekend model-alias/);
+  it("rejects an unknown model alias with a clear message", async () => {
+    await expect(run({ modelAlias: "does_not_exist" })).rejects.toBeInstanceOf(UserFacingError);
+    expect(said().join()).toMatch(/unknown model alias/);
     expect(h.runClaude).not.toHaveBeenCalled();
   });
 });
 
-describe("runJob: grootte", () => {
-  it("weigert te veel bestanden vóórdat de volledige diff wordt opgehaald", async () => {
+describe("runJob: size", () => {
+  it("rejects too many files before the full diff is fetched", async () => {
     h.files = h.all = Array.from({ length: agents.limits.maxFiles + 1 }, (_, i) => `f${i}.ts`);
     await expect(run()).rejects.toBeInstanceOf(UserFacingError);
-    expect(said().join()).toMatch(/te groot/);
+    expect(said().join()).toMatch(/too large/);
     expect(h.gitCalls.some((a) => a[0] === "diff" && !a.includes("--name-only"))).toBe(false);
     expect(h.runClaude).not.toHaveBeenCalled();
   });
 
-  it("blijft snel bij tienduizenden bestanden (geen kwadratisch filter)", async () => {
+  it("stays fast with tens of thousands of files (no quadratic filter)", async () => {
     h.all = Array.from({ length: 50_000 }, (_, i) => `gen/f${i}.ts`);
     h.files = h.all.slice(0, 10);
     const t0 = Date.now();
@@ -177,36 +177,36 @@ describe("runJob: grootte", () => {
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 
-  it("vertaalt een te grote diff (maxBuffer) naar een gebruikersmelding", async () => {
+  it("translates an oversized diff (maxBuffer) into a user message", async () => {
     h.diffError = Object.assign(new Error("maxBuffer length exceeded"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
     await expect(run()).rejects.toBeInstanceOf(UserFacingError);
-    expect(said().join()).toMatch(/te groot/);
+    expect(said().join()).toMatch(/too large/);
   });
 });
 
-describe("runJob: fouten en opruimen", () => {
-  it("meldt een onverwachte fout, ruimt de werkmap op en haalt de reactie weg", async () => {
+describe("runJob: errors and cleanup", () => {
+  it("reports an unexpected error, cleans up the work directory and removes the reaction", async () => {
     h.runClaude.mockRejectedValue(new Error("boom"));
     await expect(run()).rejects.toThrow("boom");
-    expect(said().join()).toMatch(/er ging iets mis/);
+    expect(said().join()).toMatch(/something went wrong/);
     expect(readdirSync(workDir)).toEqual([]);
     expect(gh.unreact).toHaveBeenCalledWith(1, "o/r", "issue", 9, 77);
     expect(gh.createReview).not.toHaveBeenCalled();
   });
 
-  it("meldt een timeout van Claude", async () => {
+  it("reports a Claude timeout", async () => {
     h.runClaude.mockRejectedValue(new TimeoutError("timeout"));
     await expect(run()).rejects.toBeInstanceOf(TimeoutError);
     expect(said().join()).toMatch(/timeout/);
   });
 
-  it("meldt een bereikte gebruikslimiet zonder fallback als limiet", async () => {
+  it("reports a reached usage limit without fallback as a limit", async () => {
     h.runClaude.mockImplementation(async () => ({ ok: false, reason: "limit", detail: "x" }));
     await expect(run()).rejects.toThrow();
-    expect(said().join()).toMatch(/gebruikslimiet/);
+    expect(said().join()).toMatch(/usage limit/);
   });
 
-  it("telt de tijd van checkout en context mee in de tijdslimiet van de job", async () => {
+  it("counts the time of checkout and context towards the job time limit", async () => {
     const slow = { ...agents, limits: { ...agents.limits, jobTimeoutMs: 50 } };
     h.gitDelayMs = 40;
     await expect(run({}, { agents: slow })).rejects.toBeInstanceOf(TimeoutError);
@@ -214,9 +214,9 @@ describe("runJob: fouten en opruimen", () => {
     expect(said().join()).toMatch(/timeout/);
   });
 
-  it("meldt ook een fout bij het aanmaken van de werkmap en haalt de reactie weg", async () => {
-    await expect(run({}, { workDir: join(workDir, "bestaat-niet") })).rejects.toThrow();
-    expect(said().join()).toMatch(/er ging iets mis/);
+  it("also reports an error when creating the work directory and removes the reaction", async () => {
+    await expect(run({}, { workDir: join(workDir, "does-not-exist") })).rejects.toThrow();
+    expect(said().join()).toMatch(/something went wrong/);
     expect(gh.unreact).toHaveBeenCalled();
   });
 });

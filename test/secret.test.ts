@@ -19,11 +19,11 @@ describe("readSecret", () => {
   it("throws when the secret is empty or whitespace", () => {
     const f = join(mkdtempSync(join(tmpdir(), "secret-")), "s");
     writeFileSync(f, " \n");
-    expect(() => readSecret("X", { X_FILE: f })).toThrow(/leeg/);
-    expect(() => readSecret("X", { X: "" })).toThrow(/leeg/);
+    expect(() => readSecret("X", { X_FILE: f })).toThrow(/empty/);
+    expect(() => readSecret("X", { X: "" })).toThrow(/empty/);
   });
   it("throws when the secret is shorter than the minimum", () => {
-    expect(() => readSecret("X", { X: "short" }, { minLength: 16 })).toThrow(/kort/);
+    expect(() => readSecret("X", { X: "short" }, { minLength: 16 })).toThrow(/short/);
     expect(readSecret("X", { X: "x".repeat(16) }, { minLength: 16 })).toHaveLength(16);
   });
 });

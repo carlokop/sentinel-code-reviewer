@@ -30,7 +30,7 @@ export function createGithubClient(appId: string, privateKey: string): GithubCli
     },
     async listReviews(inst, repo, pr) {
       const o: any = await kit(inst);
-      // @octokit/app levert geen paginate-plugin mee: zelf pagineren met request (100 per pagina, tot een korte pagina).
+      // @octokit/app ships no paginate plugin: paginate with request ourselves (100 per page, until a short page).
       const rows: any[] = [];
       for (let page = 1; ; page++) {
         const { data } = await o.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews", { ...split(repo), pull_number: pr, per_page: 100, page });
@@ -50,7 +50,7 @@ export function createGithubClient(appId: string, privateKey: string): GithubCli
         const extra = a.comments.map((c) => `- \`${safePath(c.path)}:${c.line}\`\n\n  ${String(c.body).replace(/\n/g, "\n  ")}`).join("\n\n");
         const marker = /<!-- sentinel:[^>]*-->\s*$/.exec(a.body)?.[0] ?? "";
         const body = marker ? a.body.slice(0, a.body.length - marker.length) : a.body;
-        await o.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", { ...base, body: `${body}\n\n### Inline bevindingen\n\n${extra}\n\n${marker}` });
+        await o.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", { ...base, body: `${body}\n\n### Inline findings\n\n${extra}\n\n${marker}` });
       }
     },
     async comment(inst, repo, pr, body) {

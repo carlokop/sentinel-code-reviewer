@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Basis-image op digest: een herbouw levert dezelfde basis. Bump bewust (docker buildx imagetools inspect node:24-bookworm-slim) en bouw met --pull.
+# Base image pinned by digest: a rebuild yields the same base. Bump deliberately (docker buildx imagetools inspect node:24-bookworm-slim) and build with --pull.
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
@@ -10,15 +10,15 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM ${NODE_IMAGE}
-# Spike (docs/spike.md) is gedaan met 2.1.345; pin en bump bewust.
+# The spike (docs/spike.md) was done with 2.1.345; pin and bump deliberately.
 ARG CLAUDE_CODE_VERSION=2.1.345
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && npm cache clean --force \
-    # npm, npx en corepack zijn tijdens runtime niet nodig; scheelt aanvalsoppervlak en bevindingen in de image-scan.
+    # npm, npx and corepack are not needed at runtime; removing them cuts attack surface and image-scan findings.
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
-    # Geen setuid/setgid-binaries in de image: dan helpt een ontbrekende no-new-privileges niet bij escalatie.
+    # No setuid/setgid binaries in the image: a missing no-new-privileges then does not help escalation.
     && (find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true)
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules

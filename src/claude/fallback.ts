@@ -52,7 +52,7 @@ export async function runWithFallback(
 }
 
 function fromOutcome(o: Outcome, used: ModelSpec, why: "limit" | "refusal"): PassRun {
-  if (!o.ok) throw new PassError(`fallback mislukt: ${o.detail}`, o.reason);
+  if (!o.ok) throw new PassError(`fallback failed: ${o.detail}`, o.reason);
   return { output: o.output, used, fellBack: why };
 }
 

@@ -20,9 +20,9 @@ const MAX_BODY = 60_000;
 const ICON: Record<string, string> = { critical: "🔴", high: "🟠", medium: "🟡", low: "🔵", info: "⚪" };
 
 function findingText(f: Finding): string {
-  const status = f.status ? ` _(${{ verified: "geverifieerd", probable: "waarschijnlijk", open: "open vraag" }[f.status]})_` : "";
+  const status = f.status ? ` _(${{ verified: "verified", probable: "probable", open: "open question" }[f.status]})_` : "";
   let t = `${ICON[f.severity]} **${f.severity.toUpperCase()}: ${sanitize(f.title)}**${status}\n\n${sanitize(f.body)}`;
-  if (f.suggestion) t += `\n\n**Suggestie:** ${sanitize(f.suggestion)}`;
+  if (f.suggestion) t += `\n\n**Suggestion:** ${sanitize(f.suggestion)}`;
   return t;
 }
 
@@ -54,12 +54,12 @@ export function buildReview(a: {
     } else rest.push(f);
   }
   const label = a.type === "code" ? "Code review" : "Security review";
-  const verdictText = a.verdict === "approved" ? "✅ geslaagd" : "⚠️ wijzigingen gevraagd";
+  const verdictText = a.verdict === "approved" ? "✅ passed" : "⚠️ changes requested";
   const foot = [
-    `Bereik: \`${a.base.slice(0, 7)}..${a.head.slice(0, 7)}\``,
-    ...a.passes.map((p) => `pass \`${p.name}\`: ${p.model} (${p.effort})${p.fellBack ? ` — fallback gebruikt (${p.fellBack === "limit" ? "limiet" : "refusal"})` : ""}`),
+    `Review range: \`${a.base.slice(0, 7)}..${a.head.slice(0, 7)}\``,
+    ...a.passes.map((p) => `pass \`${p.name}\`: ${p.model} (${p.effort})${p.fellBack ? ` — fallback used (${p.fellBack === "limit" ? "limit" : "refusal"})` : ""}`),
   ];
-  if (a.excluded.length) foot.push(`niet meegenomen: ${a.excluded.slice(0, 15).map((e) => `\`${safePath(e)}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
+  if (a.excluded.length) foot.push(`not included: ${a.excluded.slice(0, 15).map((e) => `\`${safePath(e)}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
   const marker = formatMarker({ type: a.type, sha: a.head, base: a.base, verdict: a.verdict });
   const restItems = rest.map((f) => `- \`${safePath(f.file)}:${f.line}\`\n\n  ${findingText(f).replace(/\n/g, "\n  ")}`);
 
@@ -69,13 +69,13 @@ export function buildReview(a: {
     const parts = [`## Sentinel ${label}: ${verdictText}`, sanitize(a.summary)];
     for (const n of a.notes) parts.push(`> ${sanitize(n)}`);
     if (shown > 0) {
-      parts.push(`### Bevindingen${comments.length ? " zonder inline plek" : ""}`);
+      parts.push(`### Findings${comments.length ? " without an inline place" : ""}`);
       parts.push(restItems.slice(0, shown).join("\n\n"));
     }
-    if (restItems.length > shown) parts.push(`> ${restItems.length - shown} bevinding(en) niet getoond: te lang voor één review. Het oordeel hierboven houdt er wel rekening mee.`);
-    if (!a.findings.length) parts.push("Geen bevindingen.");
-    if (a.questions?.length) parts.push(`### Open vragen\n\n${a.questions.map((q) => `- ${sanitize(q)}`).join("\n")}`);
-    if (a.limitations?.length) parts.push(`### Niet of beperkt gecontroleerd\n\n${a.limitations.map((l) => `- ${sanitize(l)}`).join("\n")}`);
+    if (restItems.length > shown) parts.push(`> ${restItems.length - shown} finding(s) not shown: too long for a single review. The verdict above does take them into account.`);
+    if (!a.findings.length) parts.push("No findings.");
+    if (a.questions?.length) parts.push(`### Open questions\n\n${a.questions.map((q) => `- ${sanitize(q)}`).join("\n")}`);
+    if (a.limitations?.length) parts.push(`### Not or only partly checked\n\n${a.limitations.map((l) => `- ${sanitize(l)}`).join("\n")}`);
     parts.push(`<sub>${foot.join(" · ")}</sub>`);
     parts.push(marker);
     return parts.join("\n\n");
@@ -83,6 +83,6 @@ export function buildReview(a: {
   let shown = restItems.length;
   let body = compose(shown);
   while (body.length > MAX_BODY && shown > 0) body = compose(--shown);
-  if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - marker.length - 100)}\n\n> [... ingekort: te lang voor één review ...]\n\n${marker}`;
+  if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - marker.length - 100)}\n\n> [... shortened: too long for a single review ...]\n\n${marker}`;
   return { body, comments };
 }

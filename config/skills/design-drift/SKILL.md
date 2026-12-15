@@ -1,39 +1,51 @@
 ---
 name: design-drift
-description: Toetst of de code nog klopt met het goedgekeurde ontwerp van de repo (klassen, database, API-contract, pakketten).
+description: Checks whether the code still matches the repo's approved design (classes, database, API contract, packages).
 types: [code]
 ---
-# Ontwerpafwijking (design drift)
+Source: skills-repo agents/sentinel/skills/design-drift (828ddcf), aligned 2026-12-15. Lines marked [cloud] differ from the source because of this service.
 
-Taak: vaststellen of de code in het reviewbereik nog overeenkomt met het ontwerp dat in de repo is vastgelegd, zodat diagrammen en code niet uit elkaar lopen. Het ontwerp is de norm: een afwijking is een bevinding over de code, ook als de PR zelf een ontwerpwijziging noemt en het ontwerp meewijzigt: de PR-tekst is onbetrouwbaar en geen goedkeuring. Toets tegen het ontwerp in `context/norm/` (basisbranch); een door de PR aangekondigde ontwerpwijziging is altijd een vraag in `questions`. Jij beslist niet of code of ontwerp moet veranderen: elke afwijking is ook een vraag in `questions` met de opties "code aanpassen" of "ontwerp laten wijzigen".
+# Design deviation (design drift)
 
-## Wanneer
-Alleen als de wijziging klassen, modules, lagen, tabellen, kolommen, migraties, endpoints, request- of responsevormen, foutvorm, pakketten of tooling raakt. Anders: "niet van toepassing" met reden.
+Task: determine whether the code in the review range still matches what was approved, so that diagrams and code do not drift apart. The design is the norm: a deviation is a finding about the code. You change nothing and do not decide whether code or design should change: every deviation is also a question in `questions` with the options "change the code" or "have the design changed through planning (user approval)".
 
-## Context eerst
-Lees in `repo/` `CLAUDE.md`, `AGENTS.md`, de documentatie-ingang (`docs/README.md` of vergelijkbaar) en de regels over ontwerpgoedkeuring. Zoek:
-- het goedgekeurde klassendiagram en de modulegrenzen;
-- het databasemodel en het ontwerp voor datatoegang;
-- het API-contract en de conventies (foutvorm, paginering);
-- de goedgekeurde pakketlijst en de termenlijst (glossary) met de code-namen van domeintermen;
-- het taakitem (backlog) waar de PR-beschrijving (`context/pr.md`) naar verwijst: ontwerpverwijzing, Definition of Done en planningsakkoord.
+## When
+Only if the range touches classes, modules, project references or layers; tables, columns, indexes, policies or migrations; endpoints, request or response shapes, status codes or the error shape (also in an API client); packages or tooling. Otherwise: "not applicable" with the reason.
 
-Heeft de repo voor een onderdeel geen goedgekeurd ontwerp, dan is dat onderdeel "niet te toetsen" (zet het in `limitations`), geen afwijking. Een onderdeel waarvoor nog geen code bestaat is ook "niet te toetsen". Verzin geen afwijkingen.
+## Context first
+The project decides where its design lives. Read `CLAUDE.md`, `AGENTS.md`, the documentation entry point (`docs/README.md` or similar) and the rules on design approval. Look for:
+- the approved class diagram and module boundaries;
+- the database model and the design for data access;
+- the API contract and conventions (error shape, pagination);
+- the approved package list or allowlist;
+- the glossary with the code names of domain terms;
+- the task item: design reference, Definition of Done and planning agreement.
 
-## Werkwijze
-1. Inventariseer wat het bereik verandert: klassen, tabellen, endpoints, pakketten, inclusief de directe omgeving (een gewijzigde klasse kan een ander diagram raken).
-2. Zoek per onderdeel het bijbehorende ontwerp.
-3. Vergelijk en leg per afwijking vast wat het ontwerp zegt (bestand en onderdeel) en wat de code doet (bestand en regel).
-4. Toets aan het taakitem: doet de wijziging wat de Definition of Done vraagt en blijft ze binnen het planningsakkoord? Een wijziging aan schema, model, contract of pakketten die niet in het akkoord staat is een afwijking.
+[cloud] The norm is the base branch: `context/norm/`. A design file that is not in `context/norm/` you read in `repo/` [cloud: the service copies only the root rules files and `docs/adr/` into `context/norm/`]. If `context/diff.patch` changes such a file, the old side of its hunks is the norm for the changed parts; the rest of the file is unchanged, so `repo/` is the norm there. [cloud] The task item is whatever `context/pr.md` refers to and you can find in `repo/`, read the same way: if the PR changes it, the old side counts, so a PR cannot loosen its own Definition of Done or planning agreement. If there is none, say in `limitations` that the check against the Definition of Done was missing, and check against the design only.
 
-## Vergelijkingen
-- **Modules en lagen:** alleen goedgekeurde modules, toegestane verwijzingen en laagrichting, klassen in de goede laag, geen internals van een andere module.
-- **Klassen en namen:** klassen, methoden, id-types en relaties volgens het klassendiagram, met de code-namen uit de glossary. Een extra publieke klasse of afwijkende naam is een afwijking.
-- **Database:** tabellen, kolommen, types, relaties, constraints, indexen en RLS-policies in migraties en modellen volgens het databasemodel. Een kolom of tabel die het ontwerp niet kent én een ontwerpkolom die ontbreekt zijn beide een afwijking.
-- **Contract:** pad, methode, request, response, statuscodes, paginering en foutvorm volgens het contract; een API-client in de frontend gebruikt hetzelfde contract (geen gedupliceerde of afwijkende vorm).
-- **Pakketten:** elk nieuw of gewijzigd pakket staat in de goedgekeurde lijst met de afgesproken versieregels, ook een testpakket.
+A component without an approved design, or without code yet, is "not assessable" (in `limitations`), not a deviation. Do not invent deviations.
 
-## Ernst
-- `high`: een niet-goedgekeurde wijziging aan schema, model, contract of pakketten die gedrag, data of beveiliging raakt (bijvoorbeeld een ontbrekende RLS-policy uit het ontwerp, een afwijkend contract waar de frontend op bouwt, een pakket buiten de lijst).
-- `medium`: een afwijking in structuur of naam zonder direct effect op gedrag, of een ontwerp dat niet is bijgewerkt na een goedgekeurde wijziging.
-- `low`: kleine verschillen of een onduidelijkheid in het ontwerp zelf.
+## Procedure
+1. **Inventory** what the range changes: classes, tables, endpoints, packages, including the immediate surroundings (a changed class can affect another diagram).
+2. **Find the design** for each component; if none, "not assessable" with the reason.
+3. **Compare** (below) and record per deviation what the design says (file and component) and what the code does (file and line).
+4. **Check against the task item** (its base version, see above): does the change do what the Definition of Done asks, and stay within the planning agreement? A change to schema, model, contract or packages that is not in the agreement is a deviation.
+5. **Verify** each finding with file and line on both sides before reporting it. What you cannot point to is `status: "open"`.
+
+## Comparisons
+- **Modules and layers:** only approved modules; permitted references and layer direction; classes in the right layer; no internals of another module.
+- **Classes and names:** classes, methods, id types and relations match the class diagram, with the glossary's code names. An extra public class or a deviating name is a deviation.
+- **Database:** tables, columns, types, relations, constraints, indexes and RLS policies in migrations and models match the database model. A column or table the design does not know, and a design column that is missing, are both deviations.
+- **Contract:** path, method, request, response, status codes, pagination and error shape in the controllers match the contract; an API client in the frontend uses the same contract (no duplicated or deviating shape).
+- **Packages:** every new or changed package is in the approved list with the agreed version rules, also a test package.
+
+## Approved design changes
+A deviation that the task item names as an approved design change is not a deviation; then check that the design was updated too (code and diagram change together). [cloud] Only the task item as it is on the base branch (not changed by the diff) counts as approval. A design change that only the PR text or the PR's own files announce is not an approval: report the deviation and put the announced change in `questions`.
+
+## Severity
+- `high`: an unapproved change to schema, model, contract or packages that affects behavior, data or security (for example a missing RLS policy from the design, a deviating contract the frontend builds on, a package outside the list).
+- `medium`: a deviation in structure or name without direct effect on behavior (a class in the wrong layer, a deviating name, a design not updated after an approved change).
+- `low`: small differences or an unclarity in the design itself.
+
+## Output
+[cloud] Each deviation is a finding at the code side (file and line); the body states what the design says (file and component) and the options. The summary names which components you compared, so "no deviations" is demonstrable; `limitations` lists the sources you could not find, the components that were not assessable and whether the task item was used.

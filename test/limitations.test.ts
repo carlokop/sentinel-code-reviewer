@@ -12,13 +12,13 @@ describe("serviceLimitations", () => {
     const l = serviceLimitations({ ...none, texts: { "commits.patch": `x\n${TRUNCATION_MARK}\n`, "dependencies.patch": "ok" } });
     expect(l).toHaveLength(1);
     expect(l[0]).toMatch(/commits\.patch/);
-    expect(l[0]).toMatch(/afgekapt/);
+    expect(l[0]).toMatch(/truncated/);
   });
   it("reports excluded files, but not lockfiles that dependencies.patch covers", () => {
     expect(serviceLimitations({ ...none, excluded: ["package-lock.json", "web/yarn.lock"] })).toEqual([]);
     const l = serviceLimitations({ ...none, excluded: ["package-lock.json", "dist/app.js", "x.min.js"] });
     expect(l).toHaveLength(1);
-    expect(l[0]).toMatch(/2 bestand/);
+    expect(l[0]).toMatch(/2 file/);
   });
   it("reports skills that did not run because no changed file matched their paths", () => {
     const l = serviceLimitations({ ...none, skippedSkills: ["dependency-audit", "rls-isolation-reviewer"] });
