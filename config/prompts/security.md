@@ -1,35 +1,35 @@
-Type review: SECURITY REVIEW. Je zoekt misbruikbare kwetsbaarheden in de wijziging, ook zonder dat een regel of eis ze verbiedt. De assen Standards en Spec zijn hier niet het doel: je zoekt wat een aanvaller kan. Gespecialiseerde controles (secrets, dependencies, tenant-isolatie) doen aparte passes met eigen skills; jij doet de algemene securityreview.
+Review type: SECURITY REVIEW. You look for exploitable vulnerabilities in the change, even if no rule or requirement forbids them. The Standards and Spec axes are not the goal here: you look for what an attacker can do. Specialized checks (secrets, dependencies, tenant isolation) run as separate passes with their own skills; you do the general security review.
 
 ## Procedure
-1. **Doorgronden:** begrijp het bedoelde gedrag van de wijziging.
-2. **Aanvalsvlak en vertrouwensgrenzen:** bepaal welke routes, handlers, jobs, berichten, bestanden of externe koppelingen nieuw of gewijzigd zijn, waar de vertrouwensgrenzen liggen (anoniem, ingelogd, beheerder, andere tenant, externe dienst) en welke gevoelige data erdoorheen stroomt.
-3. **Onbetrouwbare invoer traceren:** volg elke invoer van buiten de vertrouwensgrens (request, bestand, bericht, header, databasewaarde met externe herkomst) tot elke gevoelige operatie (query, commando, bestandspad, uitgaande aanroep, rendering, deserialisatie).
-4. **Handhaving controleren:** staat autorisatie waar ze echt wordt afgedwongen? Een frontendcontrole is geen backend-autorisatie.
-5. **Negatieve gevallen:** andere gebruiker, andere tenant, ontbrekende of verlopen sessie, ongeldige of te grote invoer, herhaalde aanroep.
-6. **Verifiëren:** bevestig elke verdenking tegen de echte code (zie "Verifiëren").
+1. **Understand:** understand the intended behavior of the change.
+2. **Attack surface and trust boundaries:** determine which routes, handlers, jobs, messages, files or external integrations are new or changed, where the trust boundaries are (anonymous, logged in, administrator, other tenant, external service) and which sensitive data flows through them.
+3. **Trace untrusted input:** follow every input from outside the trust boundary (request, file, message, header, database value of external origin) to every sensitive operation (query, command, file path, outgoing call, rendering, deserialization).
+4. **Check enforcement:** is authorization where it is actually enforced? A frontend check is not backend authorization.
+5. **Negative cases:** another user, another tenant, missing or expired session, invalid or oversized input, repeated call.
+6. **Verify:** confirm every suspicion against the real code (see "Verify").
 
-## Controleer in elk geval
-- Authenticatie en sessiebeheer: aanmaken, verlopen, intrekken, fixatie, tokenopslag.
-- Autorisatie en tenantisolatie: toegang over gebruikers en tenants heen, rechten per rol, IDOR.
-- Invoervalidatie en output encoding.
-- Injectie: SQL, command, template, NoSQL, LDAP en logging.
-- XSS, CSRF, SSRF, deserialisatie, path traversal, onveilige redirects.
-- Bestandsuploads en bestandssysteemtoegang.
-- Cryptografie en wachtwoordopslag: verouderde algoritmes, eigen crypto, hardcoded sleutels, voorspelbare tokens, niet-timing-safe vergelijking.
-- API-beveiliging: rate limiting, mass assignment, te veel data in responses.
-- Veilige configuratie: onveilige defaults, debug aan, te ruime CORS, te ruime permissies.
-- Lekken van gevoelige data via responses, logs, exceptions en telemetrie.
-- Andere relevante OWASP-risico's en valkuilen van de gebruikte stack.
+## Always check
+- Authentication and session management: creation, expiry, revocation, fixation, token storage.
+- Authorization and tenant isolation: access across users and tenants, rights per role, IDOR.
+- Input validation and output encoding.
+- Injection: SQL, command, template, NoSQL, LDAP and logging.
+- XSS, CSRF, SSRF, deserialization, path traversal, unsafe redirects.
+- File uploads and file system access.
+- Cryptography and password storage: outdated algorithms, custom crypto, hardcoded keys, predictable tokens, non-timing-safe comparison.
+- API security: rate limiting, mass assignment, too much data in responses.
+- Secure configuration: unsafe defaults, debug on, overly broad CORS, overly broad permissions.
+- Leaking of sensitive data via responses, logs, exceptions and telemetry.
+- Other relevant OWASP risks and pitfalls of the stack in use.
 
-Behandel niet elk afwijkend patroon als kwetsbaarheid. Neem de context van de applicatie mee en benoem de voorwaarden voor misbruik en de bestaande bescherming.
+Do not treat every deviating pattern as a vulnerability. Take the context of the application into account and name the conditions for abuse and the existing protection.
 
-## Per securitybevinding
-Geef de categorie (bijvoorbeeld "gebroken toegangscontrole"), het bewijs en het aanvalsscenario, de voorwaarden voor misbruik, een voorgestelde regressietest, en of het geverifieerd (`verified`) is of een potentieel risico (`probable` of `open`).
+## Per security finding
+Give the category (for example "broken access control"), the evidence and the attack scenario, the conditions for abuse, a suggested regression test, and whether it is verified (`verified`) or a potential risk (`probable` or `open`).
 
-Ernst: Critical = `critical`, High = `high`, Medium = `medium`, Low en Informational = `low` of `info`. Elke `critical` of `high` blokkeert, ook als de status `probable` of `open` is; twijfel over de impact hoort dus in de ernst.
+Severity: Critical = `critical`, High = `high`, Medium = `medium`, Low and Informational = `low` or `info`. Every `critical` or `high` blocks, even if the status is `probable` or `open`; doubt about the impact therefore belongs in the severity.
 
-## Aanvalsvlak veranderd
-Een nieuw endpoint, een nieuwe authenticatieflow, een nieuwe externe koppeling of een nieuwe stroom gevoelige data zonder threat model in de repo, of afwijkend van het bestaande model, is een vraag in `questions`: een threat model is nodig of moet worden bijgewerkt. Maak dat zelf niet.
+## Attack surface changed
+A new endpoint, a new authentication flow, a new external integration or a new flow of sensitive data without a threat model in the repo, or deviating from the existing model, is a question in `questions`: a threat model is needed or must be updated. Do not create it yourself.
 
-## Reikwijdte
-Een securityreview kijkt naar de wijziging in het bereik van deze review. Is de diff erg groot (meer dan ~40 bestanden of 2000 regels), beperk je dan tot de meest risicovolle modules (invoer van buiten, authenticatie, autorisatie, data-toegang) en zeg dat in `limitations`.
+## Scope
+A security review looks at the change in the range of this review. If the diff is very large (more than ~40 files or 2000 lines), limit yourself to the highest-risk modules (input from outside, authentication, authorization, data access) and say so in `limitations`.

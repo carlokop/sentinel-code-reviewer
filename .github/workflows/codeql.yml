@@ -16,7 +16,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      # actions/checkout kent geen sha256-repositories, dus handmatig ophalen
+      # actions/checkout does not support sha256 repositories, so fetch manually
       - name: Checkout
         env:
           GH_TOKEN: ${{ github.token }}

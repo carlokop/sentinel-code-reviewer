@@ -1,89 +1,89 @@
 # Sentinel
 
-Zelfgehoste GitHub App die op `@sentinel code review` / `@sentinel security review` in PR-comments een review doet met Claude Code (headless, via je abonnement). Alleen voor eigen gebruik op eigen repo's; geen multi-tenant dienst.
+Self-hosted GitHub App that reviews pull requests with Claude Code (headless, via your subscription) when it sees `@sentinel code review` / `@sentinel security review` in a PR comment. For personal use on your own repos only; not a multi-tenant service.
 
-## Gebruik
+## Usage
 
 ```
 @sentinel code review
 @sentinel security review
-@sentinel code review opus_55 high      # model en/of effort overschrijven
+@sentinel code review opus_55 high      # override model and/or effort
 @sentinel security review sonnet_55
 ```
 
-- Alleen logins in `ALLOWED_USERS` **én** met association owner/member/collaborator. Alles anders wordt stil genegeerd.
-- Model-aliassen en effort (`low|medium|high|xhigh|max`) komen uit `config/AGENTS.md`; een override geldt voor alle passes en gaat boven skills en type-defaults. Bij een expliciet gekozen model is er geen fallback.
-- Standaard: code review = Opus 5.5 `medium`; security review = Fable 5.2 `medium`, met Opus 5.5 `high` als fallback **alleen** bij een limiet of refusal.
-- Bereik: commits sinds de laatste *geslaagde review* (laatste review van dat type door de bot met `verdict=approved`); anders de hele PR. Na een force-push: hele PR, met melding. Zelfde head + geen override: korte melding, geen run. Met override wordt het vorige bereik opnieuw gereviewd.
-- Resultaat is altijd een `COMMENT`-review (nooit formele approve) met inline comments waar de regel in de diff staat, en een verborgen marker `<!-- sentinel:type=…;sha=…;base=…;verdict=approved|changes -->`. Het verdict volgt uit de bevindingen (`changes` bij critical/high); het model kan het niet versoepelen.
+- Only logins in `ALLOWED_USERS` **and** with an owner/member/collaborator association are accepted. Everything else is silently ignored.
+- Model aliases and effort (`low|medium|high|xhigh|max`) come from `config/AGENTS.md`; an override applies to all passes and beats skills and type defaults. With an explicitly chosen model there is no fallback.
+- Defaults: code review = Opus 5.5 `medium`; security review = Fable 5.2 `medium`, with Opus 5.5 `high` as fallback **only** on a usage limit or refusal.
+- Range: commits since the last *passing review* (the bot's latest review of that type with `verdict=approved`); otherwise the whole PR. After a force-push: the whole PR, with a notice. Same head and no override: a short notice, no run. With an override the previous range is reviewed again.
+- The result is always a `COMMENT` review (never a formal approval) with inline comments where the line is in the diff, and a hidden marker `<!-- sentinel:type=…;sha=…;base=…;verdict=approved|changes -->`. The verdict follows from the findings (`changes` on critical/high); the model cannot soften it.
 
-## Configuratie (`config/`, read-only gemount)
+## Configuration (`config/`, mounted read-only)
 
-- `AGENTS.md`: YAML-frontmatter (model-aliassen, model/effort/fallback per type, limieten) + algemene instructies voor de agent.
-- `prompts/code.md`, `prompts/security.md`: prompttemplates per type.
-- `skills/<naam>/SKILL.md`: elke skill is een eigen *pass* (eigen `claude -p`-run) bovenop de **basis-pass**, die altijd draait. Bevindingen worden samengevoegd tot één review. Meegeleverd: `secrets-detectie` en `dependency-audit` (security, `sonnet_55` `medium`), `rls-isolation-reviewer` (security, type-default) en `design-drift` (code, type-default). Frontmatter:
+- `AGENTS.md`: YAML frontmatter (model aliases, model/effort/fallback per type, limits) + general instructions for the agent.
+- `prompts/code.md`, `prompts/security.md`: prompt templates per type.
+- `skills/<name>/SKILL.md`: each skill is its own *pass* (its own `claude -p` run) on top of the **base pass**, which always runs. Findings are merged into one review. Shipped: `secrets-detection` and `dependency-audit` (security, `sonnet_55` `medium`), `rls-isolation-reviewer` (security, type default) and `design-drift` (code, type default). Frontmatter:
 
 ```yaml
 ---
-name: sql-injectie
-description: Gerichte controle op SQL-injectie
-types: [security]          # code en/of security
-model: sonnet_55           # optioneel, alias uit AGENTS.md
-effort: high               # optioneel
-fallback: { model: opus_55, effort: high }   # optioneel
-paths: ["**/*.sql", "**/migrations/**"]      # optioneel: skill draait alleen als de diff zo'n bestand bevat
+name: sql-injection
+description: Targeted check for SQL injection
+types: [security]          # code and/or security
+model: sonnet_55           # optional, alias from AGENTS.md
+effort: high               # optional
+fallback: { model: opus_55, effort: high }   # optional
+paths: ["**/*.sql", "**/migrations/**"]      # optional: the skill only runs if the diff contains such a file
 ---
-Instructies voor deze pass…
+Instructions for this pass…
 ```
 
-Ontbrekende velden erven van het type. Een ongeldige skill stopt de service bij het opstarten (geen stil overslaan). De skill-pass krijgt alleen de skill als instructie (geen type-prompt), zodat hij gefocust blijft. Naast `diff.patch` leest hij `context/commits.patch` (diff per commit) en `context/dependencies.patch` (manifesten en lockfiles). Skill-tekst wordt aan de systeemprompt van die pass toegevoegd (niet als skill-bestand in de gereviewde repo).
+Missing fields are inherited from the type. An invalid skill stops the service at startup (no silent skipping). The skill pass gets only the skill as instruction (no type prompt), so it stays focused. Besides `diff.patch` it reads `context/commits.patch` (diff per commit) and `context/dependencies.patch` (manifests and lockfiles). Skill text is appended to the system prompt of that pass (not placed as a skill file in the reviewed repo).
 
-## Installatie
+## Installation
 
-### 1. GitHub App aanmaken
+### 1. Create the GitHub App
 GitHub → Settings → Developer settings → GitHub Apps → New:
-- **Webhook URL**: `https://sentinel.carlokop.nl/webhooks/github`; **Webhook secret**: lang willekeurig (`openssl rand -hex 32`) → `secrets/webhook_secret`.
+- **Webhook URL**: `https://sentinel.carlokop.nl/webhooks/github`; **Webhook secret**: long and random (`openssl rand -hex 32`) → `secrets/webhook_secret`.
 - **Repository permissions**: Contents: Read, Metadata: Read, Pull requests: Read & write, **Issues: Read & write**.
-  - Issues:write is alleen nodig voor de 👀-reactie op een comment (de GitHub-docs noemen Issues:write voor "create reaction for an issue comment"). Wil je dat niet geven, laat de `react`-aanroep weg in `src/server.ts`; of `Pull requests: write` volstaat, test dat dan zelf.
-- **Subscribe to events**: *Issue comment* en *Pull request review comment*.
+  - Issues:write is only needed for the 👀 reaction on a comment (the GitHub docs list Issues:write for "create reaction for an issue comment"). If you don't want to grant it, remove the `react` call in `src/server.ts`; or `Pull requests: write` may suffice, test that yourself.
+- **Subscribe to events**: *Issue comment* and *Pull request review comment*.
 - **Where can this app be installed**: Only on this account.
-- Na het aanmaken: noteer **App ID** en **slug**, genereer een **private key** → `secrets/app_private_key.pem`.
-- Install App → alleen geselecteerde repo's.
+- After creating it: note the **App ID** and **slug**, generate a **private key** → `secrets/app_private_key.pem`.
+- Install App → selected repos only.
 
-### 2. Claude-token
-Op een machine waar je bent ingelogd: `claude setup-token` → token in `secrets/claude_oauth_token`. Zet **nooit** ook `ANTHROPIC_API_KEY` (auth-conflict); de service geeft die ook niet door aan Claude.
+### 2. Claude token
+On a machine where you are logged in: `claude setup-token` → token in `secrets/claude_oauth_token`. **Never** also set `ANTHROPIC_API_KEY` (auth conflict); the service does not pass it on to Claude either.
 
-### 3. Starten
+### 3. Start
 ```bash
-cp .env.example .env        # APP_ID, APP_SLUG, ALLOWED_USERS invullen
-mkdir -p secrets && chmod 700 secrets   # drie bestanden hierboven, chmod 644 (of leesbaar voor uid 1000)
-docker network create sentinel-proxy   # eenmalig; voeg dit netwerk ook toe aan de Caddy-container
+cp .env.example .env        # fill in APP_ID, APP_SLUG, ALLOWED_USERS
+mkdir -p secrets && chmod 700 secrets   # the three files above, chmod 644 (or readable by uid 1000)
+docker network create sentinel-proxy   # once; also add this network to the Caddy container
 docker compose build --pull && docker compose up -d
 ```
-De container publiceert geen poort en hangt aan het externe netwerk `sentinel-proxy` (alleen Caddy en sentinel) en aan een eigen uitgaand netwerk `sentinel-egress`. Healthcheck is ingebouwd. Een herstart haalt een nieuwe basis-image alleen met `--pull`: bouw periodiek opnieuw (bijv. maandelijks) en bump de digest in de `Dockerfile` bewust.
+The container publishes no port and is attached to the external network `sentinel-proxy` (only Caddy and sentinel) and to its own outbound network `sentinel-egress`. A health check is built in. A restart only fetches a new base image with `--pull`: rebuild periodically (e.g. monthly) and bump the digest in the `Dockerfile` deliberately.
 
 ### 4. Proxy (Caddy)
-Voeg `deploy/Caddyfile.snippet` toe aan de Caddyfile op de NAS (`/volume1/docker/reverse-proxy/Caddyfile`) en herlaad Caddy. Alleen `POST /webhooks/github` gaat door; alles anders (ook `/healthz`) geeft 404.
+Add `deploy/Caddyfile.snippet` to the Caddyfile on the NAS (`/volume1/docker/reverse-proxy/Caddyfile`) and reload Caddy. Only `POST /webhooks/github` is let through; everything else (including `/healthz`) returns 404.
 
-**IP-allowlist (optioneel)**: haal de ranges op met `curl -s https://api.github.com/meta | jq -r '.hooks[]'`, zet ze in de `@notgithub`-matcher uit de snippet en herlaad Caddy. Ververs dit periodiek (bijv. maandelijks); de ranges veranderen af en toe. De signatuurcontrole blijft de echte beveiliging.
+**IP allowlist (optional)**: fetch the ranges with `curl -s https://api.github.com/meta | jq -r '.hooks[]'`, put them in the `@notgithub` matcher from the snippet and reload Caddy. Refresh this periodically (e.g. monthly); the ranges change now and then. The signature check remains the real protection.
 
-## Beveiliging in het kort
-- Webhook: HMAC over de ruwe body (timing-safe), body-limit 1 MB, dedupe op `X-GitHub-Delivery`, direct 202.
-- Claude krijgt **geen** GitHub-token en alleen `Read`, `Grep`, `Glob` (`--restricted`, geen Bash/web). De service doet de checkout (token via env, nooit in `.git/config`), verwijdert symlinks uit de checkout en schrijft diff/context als bestanden. PR-inhoud wordt in de prompt als onbetrouwbaar aangemerkt; modeloutput wordt gesaneerd (geen @mentions, geen vervalste markers).
-- Alleen markers van `<slug>[bot]` tellen voor "geslaagde review".
-- Container: non-root, read-only root, tmpfs voor werkmappen, `cap_drop: ALL`, geen docker.sock, 3 GB / 2 cpu. Uitgaand verkeer alleen naar github.com/api.github.com en Anthropic: dat dwing je af op host/netwerkniveau (firewall of egress-proxy); de container zelf beperkt het niet.
-- Logs bevatten geen tokens of payloads.
+## Security in brief
+- Webhook: HMAC over the raw body (timing-safe), 1 MB body limit, dedupe on `X-GitHub-Delivery`, immediate 202.
+- Claude gets **no** GitHub token and only `Read`, `Grep`, `Glob` (`--restricted`, no Bash/web). The service does the checkout (token via env, never in `.git/config`), removes symlinks from the checkout and writes the diff/context as files. PR content is marked as untrusted in the prompt; model output is sanitized (no @mentions, no forged markers).
+- Only markers from `<slug>[bot]` count for a "passing review".
+- Container: non-root, read-only root, tmpfs for work directories, `cap_drop: ALL`, no docker.sock, 3 GB / 2 cpu. Outbound traffic only to github.com/api.github.com and Anthropic: enforce this at host/network level (firewall or egress proxy); the container itself does not restrict it.
+- Logs contain no tokens or payloads.
 
-## Ontwikkelen
-`npm test` (vitest, CLI gemockt), `npm run typecheck`. Echte-run rooktest: zet een test-PR klaar en gebruik `@sentinel code review sonnet_55 low`.
+## Development
+`npm test` (vitest, CLI mocked), `npm run typecheck`. Real-run smoke test: set up a test PR and use `@sentinel code review sonnet_55 low`.
 
-## Aannames en keuzes om te bevestigen
-Zie `docs/plan.md`.
+## Assumptions and choices to confirm
+See `docs/plan.md`.
 
-## Geheimen-controle (alleen ontwikkeling)
+## Secrets check (development only)
 
-gitleaks draait lokaal, niet in de Docker-image (`.githooks` en `.gitleaks.toml` staan in `.dockerignore`).
+gitleaks runs locally, not in the Docker image (`.githooks` and `.gitleaks.toml` are in `.dockerignore`).
 
-- `npm run secrets` scant de hele map.
-- Na `git init` en `npm install` zet `prepare` de pre-commit-hook aan (`core.hooksPath=.githooks`); die blokkeert commits met geheimen.
-- Vereist: `gitleaks` in je `PATH`.
+- `npm run secrets` scans the whole directory.
+- After `git init` and `npm install`, `prepare` enables the pre-commit hook (`core.hooksPath=.githooks`); it blocks commits containing secrets.
+- Requires: `gitleaks` in your `PATH`.

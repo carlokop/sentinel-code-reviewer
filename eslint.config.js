@@ -12,7 +12,7 @@ export default tseslint.config(
     },
   },
   {
-    // Tests gebruiken losse mocks; daar is `any` acceptabel.
+    // Tests use ad-hoc mocks; `any` is acceptable there.
     files: ["test/**/*.ts", "scripts/**/*.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",

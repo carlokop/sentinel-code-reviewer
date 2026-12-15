@@ -84,13 +84,13 @@ describe("Worker", () => {
     const a = s.enqueue(job({ pr: 1 }))!;
     const b = s.enqueue(job({ pr: 2 }))!;
     const logs: string[] = [];
-    const w = new Worker(s, 1, async (j) => { if (j.pr === 1) throw new Error("kapot"); }, (m) => logs.push(m));
+    const w = new Worker(s, 1, async (j) => { if (j.pr === 1) throw new Error("broken"); }, (m) => logs.push(m));
     w.kick();
     await settle();
     expect(s.statusOf(a)).toBe("failed");
-    expect((s.db.prepare("SELECT error FROM jobs WHERE id=?").get(a) as any).error).toBe("kapot");
+    expect((s.db.prepare("SELECT error FROM jobs WHERE id=?").get(a) as any).error).toBe("broken");
     expect(s.statusOf(b)).toBe("done");
-    expect(logs.join()).toMatch(/kapot/);
+    expect(logs.join()).toMatch(/broken/);
   });
   it("never runs more jobs at once than the concurrency", async () => {
     const s = new JobStore(":memory:");

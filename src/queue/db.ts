@@ -83,7 +83,7 @@ export class JobStore {
   /** On startup: running jobs died with the old process -> failed (returned so an error comment can be posted). */
   failRunning(): Job[] {
     const rows = this.db.prepare("SELECT * FROM jobs WHERE status='running'").all() as any[];
-    this.db.prepare("UPDATE jobs SET status='failed', error='herstart' WHERE status='running'").run();
+    this.db.prepare("UPDATE jobs SET status='failed', error='restart' WHERE status='running'").run();
     return rows.map(toJob);
   }
 

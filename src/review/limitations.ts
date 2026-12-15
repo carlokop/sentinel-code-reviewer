@@ -11,9 +11,9 @@ const coveredByDependencies = (file: string) => DEPENDENCY_GLOBS.some((g) => glo
 export function serviceLimitations(a: { excluded: string[]; texts: Record<string, string>; skippedSkills: string[] }): string[] {
   const out: string[] = [];
   for (const [name, text] of Object.entries(a.texts))
-    if (isTruncated(text)) out.push(`${name} is afgekapt omdat het te groot was; wat daarna kwam is niet beoordeeld.`);
+    if (isTruncated(text)) out.push(`${name} was truncated because it was too large; what came after it was not reviewed.`);
   const gap = a.excluded.filter((f) => !coveredByDependencies(f));
-  if (gap.length) out.push(`${gap.length} bestand(en) zijn uitgesloten van de diff (gegenereerd of geminimaliseerd) en niet beoordeeld.`);
-  if (a.skippedSkills.length) out.push(`Niet gedraaid omdat geen gewijzigd bestand bij hun paden past: ${a.skippedSkills.join(", ")}.`);
+  if (gap.length) out.push(`${gap.length} file(s) were excluded from the diff (generated or minified) and not reviewed.`);
+  if (a.skippedSkills.length) out.push(`Not run because no changed file matches their paths: ${a.skippedSkills.join(", ")}.`);
   return out;
 }

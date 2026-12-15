@@ -1,39 +1,39 @@
-# Sentinel – plan (ter akkoord, nog geen code)
+# Sentinel – plan (for approval, no code yet)
 
-## Architectuur
-Fastify ontvangt `POST /webhooks/github` → signatuur (timing-safe, ruwe body, body-limit) → dedupe op `X-GitHub-Delivery` → parse + allowlist → 202. Daarna asynchroon: SQLite-queue → lock per PR → job: 👀, checkout, range bepalen, passes draaien, review plaatsen, 👀 weg. State komt altijd uit GitHub (markers van `<slug>[bot]`); SQLite is cache/queue/dedupe.
+## Architecture
+Fastify receives `POST /webhooks/github` → signature (timing-safe, raw body, body limit) → dedupe on `X-GitHub-Delivery` → parse + allowlist → 202. Then asynchronously: SQLite queue → lock per PR → job: 👀, checkout, determine range, run passes, post review, remove 👀. State always comes from GitHub (markers from `<slug>[bot]`); SQLite is cache/queue/dedupe.
 
-## Mappenstructuur
+## Directory structure
 src/
   server.ts            Fastify, /webhooks/github, /healthz
-  webhook/             signature.ts, dedupe.ts, command.ts (grammatica + override)
+  webhook/             signature.ts, dedupe.ts, command.ts (grammar + override)
   auth.ts              allowlist + author_association
   queue/               db.ts (SQLite), queue.ts, locks.ts, recovery.ts
   github/              app.ts, reactions.ts, review.ts (inline mapping), history.ts (markers)
-  review/              range.ts, checkout.ts, context.ts (diff.patch e.d.), merge.ts, verdict.ts
-  claude/              runner.ts, adapter.ts (CLI-uitvoer → fout/limiet/refusal), fallback.ts
+  review/              range.ts, checkout.ts, context.ts (diff.patch etc.), merge.ts, verdict.ts
+  claude/              runner.ts, adapter.ts (CLI output → error/limit/refusal), fallback.ts
   handlers/            interface.ts, code-review.ts, security-review.ts
   config/              agents.ts (frontmatter), skills.ts, schema.ts
-config/                AGENTS.md, prompts/*.md, skills/<naam>/SKILL.md (read-only mount)
-test/                vitest (CLI gemockt)
+config/                AGENTS.md, prompts/*.md, skills/<name>/SKILL.md (read-only mount)
+test/                vitest (CLI mocked)
 Dockerfile, docker-compose.yml, .env.example, README.md, docs/adr/, GLOSSARY.md
 
-## Open punten / aannames om te bevestigen
-1. Permissies: Contents r, Metadata r, Pull requests w, Issues w (voor 👀; docs noemen Issues:write voor issue-comment reacties; of PR:write volstaat wordt in de eerste run getoetst).
-2. Fallback-detectie (limiet/refusal) is niet gedocumenteerd: eerste taak is een spike met een echte `claude -p`-run, daarna vastgelegd in adapter.ts + tests op opgeslagen uitvoer.
-3. Effort-waarden (`low|medium|high|xhigh|max`) en `--restricted` worden in de spike tegen de CLI geverifieerd.
-4. Hostnaam `sentinel.carlokop.nl`, Caddy-snippet; Caddyfile op de NAS is bron van waarheid.
-5. Review altijd als `COMMENT`, nooit formele approve.
-6. Tmpfs 1 GB, mem 3 GB, 2 cpu's, timeout 15 min, max 30 inline comments, diff-limiet 1 MB / 300 bestanden.
-7. Geen automatische retry; bij herstart: running → mislukt + foutcomment, queued → hervat.
+## Open points / assumptions to confirm
+1. Permissions: Contents r, Metadata r, Pull requests w, Issues w (for 👀; the docs list Issues:write for issue-comment reactions; whether PR:write suffices will be tested in the first run).
+2. Fallback detection (limit/refusal) is not documented: the first task is a spike with a real `claude -p` run, then recorded in adapter.ts + tests on saved output.
+3. Effort values (`low|medium|high|xhigh|max`) and `--restricted` are verified against the CLI in the spike.
+4. Hostname `sentinel.carlokop.nl`, Caddy snippet; the Caddyfile on the NAS is the source of truth.
+5. Review always as `COMMENT`, never a formal approval.
+6. Tmpfs 1 GB, mem 3 GB, 2 cpus, timeout 15 min, max 30 inline comments, diff limit 1 MB / 300 files.
+7. No automatic retry; on restart: running → failed + error comment, queued → resumed.
 
-## Stand na de bouw (aanvullingen op bovenstaande lijst)
-8. Dedupe werkt op repo+PR+type+model+effort bij een *actieve* job; de "nieuwe head-SHA vervangt wachtende job"-regel uit Q7 is niet gebouwd (de SHA is pas bij uitvoering bekend; de job reviewt altijd de dan actuele head). Gevolg: een tweede identiek commando terwijl de eerste wacht of draait, wordt genegeerd.
-9. Skill-tekst gaat in de systeemprompt van een pass (`--append-system-prompt`), niet als `.claude/skills`-bestand: betrouwbaarder in `--restricted` en laat de repo onaangeroerd. Er is geen apart `--append-system-prompt-file` in deze CLI-versie.
-10. Symlinks in de gereviewde checkout worden verwijderd zodat Claude geen servicebestanden (bijv. secrets) kan lezen.
-11. `no-new-privileges` staat nu AAN in de compose (setuid-bits zijn ook uit de image gestript, geverifieerd met `find / -perm /6000`). Op de ontwikkelmachine startte eerder geen enkele container met deze optie: test op de server en haal de regel alleen weg als de host het niet toelaat, met vermelding hier.
-12. Egress-beperking (alleen github.com, api.github.com, Anthropic) is niet in de container af te dwingen; dat moet op host- of netwerkniveau. Besluit: sentinel hangt aan een eigen uitgaand netwerk (`sentinel-egress`) zodat host-regels alleen voor sentinel gelden, en aan `sentinel-proxy` (alleen Caddy en sentinel). De egress-filter zelf is een aparte taak; eigenaar: nog te benoemen (open risico tot die er is).
-13. De detectie van een gebruikslimiet en refusal is een aanname (niet reproduceerbaar uit te lokken); onbekende fouten worden gelogd zonder PR-inhoud. Eerste echte limiet-/refusal-gebeurtenis: controleer de log en stel `src/claude/adapter.ts` bij.
-14. Niet getest met echte GitHub (webhook-levering, reacties, review-API) en niet met het OAuth-token; de rooktest hierboven is de eerste echte controle.
-15. Skills (secrets-detectie, dependency-audit, rls-isolation-reviewer, design-drift) zijn herschreven uit de Sentinel-plugin voor een read-only pass: geen Bash/gh/scanner/netwerk, besluit en rapport doet de service, ernst P0-P3 is `critical|high|medium|low|info`. `sentinel-review` is geen skill meer maar is opgegaan in AGENTS.md en de type-prompts. De basis-pass draait altijd; `paths` laat een skill alleen draaien bij een passende diff. `design-drift` heeft bewust geen `paths` en draait dus bij elke code review (zonder ontwerp in de repo meldt hij "niet te toetsen"); voeg `paths` toe of verwijder de map als dat te veel kost.
-16. `dependency-audit` kan geen kwetsbaarheden opzoeken (geen netwerk); dat staat per review in "Niet of beperkt gecontroleerd". Voor echte CVE-dekking blijft Dependabot of een dependency-review-workflow nodig.
+## State after the build (additions to the list above)
+8. Dedupe works on repo+PR+type+model+effort for an *active* job; the "new head SHA replaces waiting job" rule from Q7 is not built (the SHA is only known at execution; the job always reviews the then-current head). Consequence: a second identical command while the first is waiting or running is ignored.
+9. Skill text goes into the system prompt of a pass (`--append-system-prompt`), not as a `.claude/skills` file: more reliable in `--restricted` and leaves the repo untouched. There is no separate `--append-system-prompt-file` in this CLI version.
+10. Symlinks in the reviewed checkout are removed so Claude cannot read service files (e.g. secrets).
+11. `no-new-privileges` is now ON in the compose file (setuid bits are also stripped from the image, verified with `find / -perm /6000`). On the development machine no container used to start with this option: test on the server and only remove the line if the host does not allow it, noting that here.
+12. Egress restriction (only github.com, api.github.com, Anthropic) cannot be enforced inside the container; it must happen at host or network level. Decision: sentinel is attached to its own outbound network (`sentinel-egress`) so host rules apply only to sentinel, and to `sentinel-proxy` (only Caddy and sentinel). The egress filter itself is a separate task; owner: to be named (open risk until it exists).
+13. Detection of a usage limit and refusal is an assumption (cannot be reliably provoked); unknown errors are logged without PR content. On the first real limit/refusal event: check the log and adjust `src/claude/adapter.ts`.
+14. Not tested with real GitHub (webhook delivery, reactions, review API) and not with the OAuth token; the smoke test above is the first real check.
+15. Skills (secrets-detection, dependency-audit, rls-isolation-reviewer, design-drift) were rewritten from the Sentinel plugin for a read-only pass: no Bash/gh/scanner/network, the service decides the verdict and writes the report, severity P0-P3 is `critical|high|medium|low|info`. `sentinel-review` is no longer a skill but was absorbed into AGENTS.md and the type prompts. The base pass always runs; `paths` makes a skill run only on a matching diff. `design-drift` deliberately has no `paths` and so runs on every code review (without a design in the repo it reports "not assessable"); add `paths` or remove the directory if that costs too much.
+16. `dependency-audit` cannot look up vulnerabilities (no network); that is stated per review under "Not or only partly checked". For real CVE coverage, Dependabot or a dependency-review workflow is still needed.

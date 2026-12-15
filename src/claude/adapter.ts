@@ -37,12 +37,12 @@ export const OUTPUT_SCHEMA = {
  * Limit and refusal shapes are assumptions (not reproducible safely) and tested on fixtures.
  */
 export function classifyResult(j: any): Outcome {
-  if (!j || typeof j !== "object") return { ok: false, reason: "other", detail: "geen JSON-object" };
+  if (!j || typeof j !== "object") return { ok: false, reason: "other", detail: "not a JSON object" };
   const text = String(j.result ?? "");
   const status = j.api_error_status;
   const errType = String(j.api_error_type ?? "");
   if (j.stop_reason === "refusal" || (typeof j.safety_stops === "number" && j.safety_stops > 0))
-    return { ok: false, reason: "refusal", detail: "model weigerde de taak" };
+    return { ok: false, reason: "refusal", detail: "model refused the task" };
   if (j.is_error) {
     // A temporary overload (529) is not a usage limit: no fallback to a pricier model for that.
     if (status === 429 || /rate_limit/i.test(errType) || /usage limit|rate limit|limit reached/i.test(text))
@@ -50,7 +50,7 @@ export function classifyResult(j: any): Outcome {
     return { ok: false, reason: "other", detail: failureDetail(j) };
   }
   const out = validateOutput(j.structured_output);
-  if (!out) return { ok: false, reason: "other", detail: `ongeldige of ontbrekende structured_output (${failureDetail(j)})` };
+  if (!out) return { ok: false, reason: "other", detail: `invalid or missing structured_output (${failureDetail(j)})` };
   return { ok: true, output: out, costUsd: typeof j.total_cost_usd === "number" ? j.total_cost_usd : undefined };
 }
 
@@ -83,7 +83,7 @@ export function validateOutput(o: any): PassOutput | null {
   const questions = strings(o.questions), limitations = strings(o.limitations);
   if (!questions || !limitations) return null;
   if (findings.length > MAX_FINDINGS) {
-    limitations.push(`Het model gaf ${findings.length} bevindingen; alleen de eerste ${MAX_FINDINGS} zijn overgenomen.`);
+    limitations.push(`The model returned ${findings.length} findings; only the first ${MAX_FINDINGS} were kept.`);
     findings.length = MAX_FINDINGS;
   }
   return { summary: clip(o.summary, 4000), findings, questions, limitations };

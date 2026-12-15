@@ -16,23 +16,23 @@ describe("AGENTS.md", () => {
   });
   it("tells the model where the norm comes from and how to name paths", () => {
     expect(real.instructions).toMatch(/context\/norm\//);
-    expect(real.instructions).toMatch(/zonder `repo\/`/);
-    expect(real.instructions).toMatch(/tussencommit/);
+    expect(real.instructions).toMatch(/without `repo\/`/);
+    expect(real.instructions).toMatch(/intermediate commit/);
   });
   it("rejects unknown aliases and bad efforts", () => {
     const t = (x: string) => `---\nmodels: {a: m1}\ntypes:\n  code: {model: ${x}, effort: medium}\n  security: {model: a, effort: medium}\n---\nbody`;
     expect(() => parseAgents(t("a"))).not.toThrow();
     expect(() => parseAgents(t("zz"))).toThrow(/alias/);
     expect(() => parseAgents(t("a").replace("effort: medium}\n  sec", "effort: turbo}\n  sec"))).toThrow(/effort/);
-    expect(() => parseAgents("geen frontmatter")).toThrow();
+    expect(() => parseAgents("no frontmatter")).toThrow();
   });
 });
 
 describe("skills", () => {
-  const md = (fm: string) => `---\n${fm}\n---\nDoe X.`;
+  const md = (fm: string) => `---\n${fm}\n---\nDo X.`;
   it("inherits nothing explicitly and resolves model aliases", () => {
     const s = parseSkill(md("name: sql\ndescription: d\ntypes: [security]\nmodel: sonnet_55\neffort: high"), real.models, "sql");
-    expect(s).toMatchObject({ name: "sql", types: ["security"], model: "claude-sonnet-5-5", effort: "high", body: "Doe X." });
+    expect(s).toMatchObject({ name: "sql", types: ["security"], model: "claude-sonnet-5-5", effort: "high", body: "Do X." });
     expect(parseSkill(md("name: a\ndescription: d\ntypes: [code]"), real.models, "a").model).toBeUndefined();
   });
   it("rejects invalid skills", () => {
@@ -49,9 +49,9 @@ describe("shipped skills", () => {
   const skills = loadSkills("config/skills", real);
   const byName = Object.fromEntries(skills.map((s) => [s.name, s]));
   it("loads all four with the intended type, model and effort", () => {
-    expect(Object.keys(byName).sort()).toEqual(["dependency-audit", "design-drift", "rls-isolation-reviewer", "secrets-detectie"]);
+    expect(Object.keys(byName).sort()).toEqual(["dependency-audit", "design-drift", "rls-isolation-reviewer", "secrets-detection"]);
     const sonnetFallback = { model: "claude-opus-5-5", effort: "medium" };
-    expect(byName["secrets-detectie"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
+    expect(byName["secrets-detection"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
     expect(byName["dependency-audit"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
     expect(byName["rls-isolation-reviewer"]).toMatchObject({ types: ["security"] });
     expect(byName["rls-isolation-reviewer"]!.model).toBeUndefined(); // inherits the security default
@@ -60,11 +60,11 @@ describe("shipped skills", () => {
   });
   it("runs secrets and dependency checks in both review types", () => {
     const names = (t: "code" | "security") => skills.filter((s) => s.types.includes(t)).map((s) => s.name).sort();
-    expect(names("code")).toEqual(["dependency-audit", "design-drift", "secrets-detectie"]);
-    expect(names("security")).toEqual(["dependency-audit", "rls-isolation-reviewer", "secrets-detectie"]);
+    expect(names("code")).toEqual(["dependency-audit", "design-drift", "secrets-detection"]);
+    expect(names("security")).toEqual(["dependency-audit", "rls-isolation-reviewer", "secrets-detection"]);
   });
   it("lets a pinned skill fall back to another model on a limit", () => {
-    for (const n of ["secrets-detectie", "dependency-audit"]) {
+    for (const n of ["secrets-detection", "dependency-audit"]) {
       const plan = planPass(real.types.code, byName[n]!, {});
       expect(plan.primary.model).toBe("claude-sonnet-5-5");
       expect(plan.fallback).toEqual({ model: "claude-opus-5-5", effort: "medium" });
@@ -82,7 +82,7 @@ describe("shipped skills", () => {
     expect(skillApplies(byName["dependency-audit"]!, ["package.json"])).toBe(true);
     expect(skillApplies(byName["rls-isolation-reviewer"]!, ["db/migrations/001_init.sql"])).toBe(true);
     expect(skillApplies(byName["rls-isolation-reviewer"]!, ["src/a.ts", "README.md"])).toBe(false);
-    expect(skillApplies(byName["secrets-detectie"]!, ["anything"])).toBe(true); // no paths = always
+    expect(skillApplies(byName["secrets-detection"]!, ["anything"])).toBe(true); // no paths = always
   });
   it("rejects bad paths", () => {
     expect(() => parseSkill("---\nname: a\ndescription: d\ntypes: [code]\npaths: []\n---\nx", real.models, "a")).toThrow(/paths/);
@@ -113,7 +113,7 @@ describe("config validation", () => {
 });
 
 describe("loadSkills strictness", () => {
-  const skill = (name: string) => `---\nname: ${name}\ndescription: d\ntypes: [code]\n---\nDoe iets.`;
+  const skill = (name: string) => `---\nname: ${name}\ndescription: d\ntypes: [code]\n---\nDo something.`;
   const mk = () => mkdtempSync(join(tmpdir(), "skills-"));
   it("fails on a skill directory without SKILL.md, e.g. a typo in the file name", () => {
     const d = mk();

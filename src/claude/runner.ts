@@ -61,7 +61,7 @@ export function runClaude(
         resolve(classifyResult(JSON.parse(out)));
       } catch {
         const stderr = err.replace(/\s+/g, " ").trim().slice(0, 300);
-        resolve({ ok: false, reason: "other", detail: `uitvoer was geen JSON (exit=${code ?? "?"} signal=${signal ?? "-"}${stderr ? ` stderr=${stderr}` : ""})` });
+        resolve({ ok: false, reason: "other", detail: `output was not JSON (exit=${code ?? "?"} signal=${signal ?? "-"}${stderr ? ` stderr=${stderr}` : ""})` });
       }
     });
   });

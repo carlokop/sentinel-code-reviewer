@@ -26,8 +26,8 @@ export class Worker {
       const p = this.handle(job)
         .then(() => this.store.finish(job.id, "done"))
         .catch((e) => {
-          this.log(`job ${job.id} mislukt: ${e instanceof Error ? e.message : "onbekend"}`);
-          this.store.finish(job.id, "failed", e instanceof Error ? e.message : "onbekend");
+          this.log(`job ${job.id} failed: ${e instanceof Error ? e.message : "unknown"}`);
+          this.store.finish(job.id, "failed", e instanceof Error ? e.message : "unknown");
         })
         .finally(() => { this.active--; this.inflight.delete(p); this.kick(); });
       this.inflight.add(p);

@@ -14,7 +14,7 @@ import { verifySignature } from "./webhook/signature.js";
 
 const env = (k: string, d?: string) => {
   const v = process.env[k] ?? d;
-  if (v === undefined) throw new Error(`env ${k} ontbreekt`);
+  if (v === undefined) throw new Error(`env ${k} is missing`);
   return v;
 };
 const secret = (k: string, opts?: { minLength?: number }) => readSecret(k, process.env, opts);
@@ -29,13 +29,13 @@ const prompts = {
 const slug = env("APP_SLUG");
 const botLogin = `${slug}[bot]`;
 const allowlist = env("ALLOWED_USERS").split(",").map((s) => s.trim()).filter(Boolean);
-if (!allowlist.length) throw new Error("ALLOWED_USERS is leeg");
+if (!allowlist.length) throw new Error("ALLOWED_USERS is empty");
 const webhookSecret = secret("WEBHOOK_SECRET", { minLength: 16 });
 const gh = createGithubClient(env("APP_ID"), secret("APP_PRIVATE_KEY"));
 const store = new JobStore(env("DB_PATH", "/data/sentinel.db"));
-// Werkmappen van een eerder, hard gestopt proces opruimen.
+// Clean up work directories of an earlier, hard-stopped process.
 const workDir = env("WORK_DIR", "/work");
-try { for (const n of readdirSync(workDir)) if (n.startsWith("job-")) rmSync(join(workDir, n), { recursive: true, force: true }); } catch { /* geen werkmap */ }
+try { for (const n of readdirSync(workDir)) if (n.startsWith("job-")) rmSync(join(workDir, n), { recursive: true, force: true }); } catch { /* no work directory */ }
 const log = (m: string) => console.log(JSON.stringify({ t: new Date().toISOString(), m }));
 
 const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
@@ -47,7 +47,7 @@ const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
 
 // Startup: jobs that were running died with the old process; queued ones continue.
 for (const j of store.failRunning())
-  gh.comment(j.installation, j.repo, j.pr, "Sentinel: de service is herstart tijdens deze review; vraag het opnieuw.").catch(() => {});
+  gh.comment(j.installation, j.repo, j.pr, "Sentinel: the service restarted during this review; please request it again.").catch(() => {});
 store.pruneDeliveries(7 * 86_400_000);
 store.prune(30 * 86_400_000);
 
@@ -55,7 +55,7 @@ const app = Fastify({ bodyLimit: 1_000_000, logger: false });
 app.removeAllContentTypeParsers();
 app.addContentTypeParser("application/json", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
-// Webhook-endpoint is publiek: begrens het aantal verzoeken per IP (bij een proxer ervoor: het proxy-IP; ruim genoeg voor GitHub).
+// The webhook endpoint is public: limit requests per IP (behind a proxy: the proxy IP; generous enough for GitHub).
 await app.register(rateLimit, { max: Number(env("RATE_LIMIT_PER_MIN", "300")), timeWindow: 60_000 });
 
 app.get("/healthz", { config: { rateLimit: false } }, async () => ({ ok: true }));
@@ -89,7 +89,7 @@ app.post("/webhooks/github", async (req, reply) => {
       worker.kick();
     } catch (e) {
       // A JSON parse error message quotes part of the payload: log only the error type for those.
-      log(`webhook-verwerking mislukt: ${e instanceof SyntaxError ? "ongeldige JSON" : e instanceof Error ? e.message : "onbekend"}`);
+      log(`webhook processing failed: ${e instanceof SyntaxError ? "invalid JSON" : e instanceof Error ? e.message : "unknown"}`);
     }
   })();
 });
@@ -102,7 +102,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const)
   process.on(sig, () => {
     if (stopping) return;
     stopping = true;
-    log(`${sig}: afsluiten`);
+    log(`${sig}: shutting down`);
     void (async () => {
       await app.close().catch(() => {});
       await Promise.race([worker.drain(), new Promise((r) => setTimeout(r, 20_000))]);
@@ -112,4 +112,4 @@ for (const sig of ["SIGTERM", "SIGINT"] as const)
   });
 
 await app.listen({ host: "0.0.0.0", port: Number(env("PORT", "8080")) });
-log(`sentinel luistert; skills=${skills.map((s) => s.name).join(",") || "-"}`);
+log(`sentinel listening; skills=${skills.map((s) => s.name).join(",") || "-"}`);
