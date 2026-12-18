@@ -8,6 +8,7 @@ import { createGithubClient } from "./github/client.js";
 import { JobStore } from "./queue/db.js";
 import { Worker } from "./queue/worker.js";
 import { runJob } from "./review/job.js";
+import { formatErrorMarker } from "./review/marker.js";
 import { readSecret } from "./secret.js";
 import { decide } from "./webhook/decide.js";
 import { verifySignature } from "./webhook/signature.js";
@@ -46,8 +47,14 @@ const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
   }), log);
 
 // Startup: jobs that were running died with the old process; queued ones continue.
-for (const j of store.failRunning())
-  gh.comment(j.installation, j.repo, j.pr, "Sentinel: the service restarted during this review; please request it again.").catch(() => {});
+for (const j of store.failRunning()) {
+  const text = "Sentinel: the service restarted during this review; please request it again.";
+  // The marker needs the head sha, which the job store does not keep: look it up; without it the plain text goes out.
+  gh.getPull(j.installation, j.repo, j.pr)
+    .then((p) => `\n\n${formatErrorMarker({ error: "restart", type: j.type, sha: p.headSha })}`, () => "")
+    .then((mark) => gh.comment(j.installation, j.repo, j.pr, text + mark))
+    .catch(() => {});
+}
 store.pruneDeliveries(7 * 86_400_000);
 store.prune(30 * 86_400_000);
 

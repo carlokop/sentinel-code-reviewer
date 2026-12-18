@@ -108,8 +108,10 @@ beforeAll(async () => {
     CONCURRENCY: "1",
     RATE_LIMIT_PER_MIN: "200",
   });
+  h.gh.getPull.mockResolvedValue({ state: "open", headSha: "a".repeat(40), baseRef: "main", title: "", body: "" });
   await import("../src/server.js");
   inspect = new JobStore(dbPath);
+  await waitFor(() => h.gh.comment.mock.calls.length > 0); // the restart notice looks up the head first
   startupComments = [...h.gh.comment.mock.calls];
 });
 
@@ -132,6 +134,7 @@ describe("startup", () => {
     const old = jobs().find((j) => j.repo === "carlokop/old");
     expect(old.status).toBe("failed");
     expect(startupComments).toEqual([[7, "carlokop/old", 1, expect.stringContaining("restarted")]]);
+    expect(String(startupComments[0]![3]).endsWith(`<!-- sentinel:error=restart;type=code;sha=${"a".repeat(40)} -->`)).toBe(true);
   });
 });
 

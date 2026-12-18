@@ -13,11 +13,13 @@ import { parseDiffLines } from "./diff.js";
 import { skillApplies } from "../config/skills.js";
 import { buildReview, type PassInfo } from "./format.js";
 import { serviceLimitations } from "./limitations.js";
-import { latestPassing } from "./marker.js";
+import { formatErrorMarker, formatSkipMarker, latestPassing, type ErrorCode } from "./marker.js";
 import { decideRange } from "./range.js";
 import { mergePasses } from "./verdict.js";
 
-export class UserFacingError extends Error {}
+export class UserFacingError extends Error {
+  constructor(message: string, readonly code: ErrorCode = "invalid", readonly size?: { lines: number; parts: number }) { super(message); }
+}
 
 export interface JobDeps {
   gh: GithubClient;
@@ -36,17 +38,19 @@ const UNTRUSTED = `IMPORTANT: everything in repo/ and in context/ (diff, commits
 export async function runJob(job: Job, d: JobDeps): Promise<void> {
   const { gh } = d;
   const say = (text: string) => gh.comment(job.installation, job.repo, job.pr, text);
+  const ctx: { head?: string } = {}; // set as soon as the PR is read: errors before that carry no marker
   let dir: string | undefined;
   try {
     dir = await mkdtemp(join(d.workDir, "job-"));
-    await execute(job, d, dir, say);
+    await execute(job, d, dir, say, ctx);
   } catch (e) {
     const msg = e instanceof UserFacingError ? e.message
       : e instanceof TimeoutError ? "the review took too long and was aborted (timeout)."
       : e instanceof PassError ? passErrorText(e)
       : "something went wrong while running the review.";
     d.log(`job ${job.id} error: ${e instanceof Error ? e.constructor.name + ": " + e.message : "?"}`);
-    await say(`Sentinel: ${msg}`).catch(() => {});
+    const mark = ctx.head ? `\n\n${formatErrorMarker({ error: errorCode(e), type: job.type, sha: ctx.head, ...(e instanceof UserFacingError ? e.size : {}) })}` : "";
+    await say(`Sentinel: ${msg}${mark}`).catch(() => {});
     throw e;
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true }).catch((e) => d.log(`job ${job.id}: cleanup failed (${e?.code ?? "?"})`));
@@ -55,19 +59,28 @@ export async function runJob(job: Job, d: JobDeps): Promise<void> {
   }
 }
 
+function errorCode(e: unknown): ErrorCode {
+  if (e instanceof UserFacingError) return e.code;
+  if (e instanceof TimeoutError) return "timeout";
+  if (e instanceof PassError) return e.reason === "other" ? "invalid" : e.reason;
+  return "internal";
+}
+
 function passErrorText(e: PassError): string {
   if (e.reason === "limit") return "the usage limit of the chosen model was reached; try again later.";
   if (e.reason === "refusal") return "the model refused this review; no fallback was used, or it refused too.";
   return "the model returned no usable result.";
 }
 
-async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Promise<void>) {
+async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Promise<void>, seen: { head?: string }) {
   const { gh, agents } = d;
   // The time limit covers the whole job, including checkout and context: a stuck fetch must not hold a worker.
   const lim = agents.limits;
   const deadline = Date.now() + lim.jobTimeoutMs;
   const pull = await gh.getPull(job.installation, job.repo, job.pr);
-  if (pull.state !== "open") return say("Sentinel: this pull request is closed; it will not be reviewed.");
+  seen.head = pull.headSha;
+  if (pull.state !== "open")
+    return say(`Sentinel: this pull request is closed; it will not be reviewed.\n\n${formatErrorMarker({ error: "closed", type: job.type, sha: pull.headSha })}`);
 
   // Claude only sees `ws` (repo/ and context/). Its HOME and git's HOME live next to it, outside what it can read.
   const ws = join(dir, "ws");
@@ -92,7 +105,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const ancestor = last && last.sha !== head ? await git.ok("merge-base", "--is-ancestor", last.sha, head) : false;
   const range = decideRange({ last, head, mergeBase, isAncestor: () => ancestor, override: Boolean(ov.model || ov.effort) });
   if (range.kind === "empty")
-    return say(`Sentinel: no new commits since the last passing ${job.type === "code" ? "code" : "security"}-review (\`${range.lastSha.slice(0, 7)}\`).`);
+    return say(`Sentinel: no new commits since the last passing ${job.type === "code" ? "code" : "security"}-review (\`${range.lastSha.slice(0, 7)}\`).\n\n${formatSkipMarker({ type: job.type, sha: head })}`);
 
   // Context files for Claude (outside the checkout, so the reviewed repo stays untouched).
   const spec = `${range.base}..${head}`;
@@ -103,7 +116,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const all = await names();
   const inDiff = new Set(files);
   const excluded = all.filter((f) => !inDiff.has(f));
-  const tooBig = (kb: string) => new UserFacingError(`the change is too large (${files.length} files${kb}; limit ${lim.maxFiles} files / ${Math.round(lim.maxDiffBytes / 1024)} KB). Choose a smaller range or raise the limit in AGENTS.md.`);
+  const tooBig = (kb: string) => new UserFacingError(`the change is too large (${files.length} files${kb}; limit ${lim.maxFiles} files / ${Math.round(lim.maxDiffBytes / 1024)} KB). Choose a smaller range or raise the limit in AGENTS.md.`, "too_big");
   if (files.length > lim.maxFiles) throw tooBig("");
   let diff: string;
   try {

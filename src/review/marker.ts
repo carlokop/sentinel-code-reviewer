@@ -20,6 +20,18 @@ export function parseMarker(body: string): Marker | null {
   return mk;
 }
 
+export type ErrorCode = "timeout" | "limit" | "refusal" | "too_big" | "restart" | "closed" | "invalid" | "internal";
+
+/** Machine-readable end of a failure message; the human text stays in front of it. `lines`/`parts` only for too_big. */
+export function formatErrorMarker(m: { error: ErrorCode; type: ReviewType; sha: string; lines?: number; parts?: number }): string {
+  const extra = m.lines !== undefined && m.parts !== undefined ? `;lines=${m.lines};parts=${m.parts}` : "";
+  return `<!-- sentinel:error=${m.error};type=${m.type};sha=${m.sha}${extra} -->`;
+}
+
+export function formatSkipMarker(m: { type: ReviewType; sha: string }): string {
+  return `<!-- sentinel:skip=no-new-commits;type=${m.type};sha=${m.sha} -->`;
+}
+
 export interface PastReview { author: string; body: string; submittedAt: string }
 
 /** Latest passing review of `type`; only reviews written by Sentinel's own bot count. */

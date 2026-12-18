@@ -184,6 +184,56 @@ describe("runJob: size", () => {
   });
 });
 
+describe("runJob: error and skip markers (S2)", () => {
+  const lastSaid = () => said().at(-1)!;
+  const mk = (e: string, extra = "") => `<!-- sentinel:error=${e};type=code;sha=${HEAD}${extra} -->`;
+  it("ends a timeout with error=timeout", async () => {
+    h.runClaude.mockRejectedValue(new TimeoutError("t"));
+    await expect(run()).rejects.toThrow();
+    expect(lastSaid()).toMatch(/^Sentinel: .*timeout/);
+    expect(lastSaid().endsWith(mk("timeout"))).toBe(true);
+  });
+  it("maps PassError limit, refusal and other", async () => {
+    for (const [reason, code] of [["limit", "limit"], ["refusal", "refusal"], ["other", "invalid"]] as const) {
+      gh.comment.mockClear();
+      h.runClaude.mockImplementation(async () => ({ ok: false, reason, detail: "x" }));
+      await expect(run()).rejects.toThrow();
+      expect(lastSaid().endsWith(mk(code))).toBe(true);
+    }
+  });
+  it("ends an unexpected error with error=internal", async () => {
+    h.runClaude.mockRejectedValue(new Error("boom"));
+    await expect(run()).rejects.toThrow();
+    expect(lastSaid().endsWith(mk("internal"))).toBe(true);
+  });
+  it("ends an unknown model alias with error=invalid", async () => {
+    await expect(run({ modelAlias: "nope" })).rejects.toThrow();
+    expect(lastSaid().endsWith(mk("invalid"))).toBe(true);
+  });
+  it("ends a closed PR with error=closed", async () => {
+    gh.getPull.mockResolvedValue({ state: "closed", headSha: HEAD, baseRef: "main", title: "", body: "" });
+    await run();
+    expect(lastSaid().endsWith(mk("closed"))).toBe(true);
+  });
+  it("ends an oversized diff with error=too_big", async () => {
+    h.diffError = Object.assign(new Error("maxBuffer length exceeded"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
+    await expect(run()).rejects.toThrow();
+    expect(lastSaid().endsWith(mk("too_big"))).toBe(true);
+  });
+  it("sends the plain text without a marker when the head is not known yet", async () => {
+    gh.getPull.mockRejectedValue(new Error("down"));
+    await expect(run()).rejects.toThrow();
+    expect(lastSaid()).toMatch(/^Sentinel: /);
+    expect(lastSaid()).not.toContain("<!--");
+  });
+  it("ends 'no new commits' with skip=no-new-commits", async () => {
+    gh.listReviews.mockResolvedValue([{ author: "sentinel[bot]", body: formatMarker({ type: "code", sha: HEAD, base: "b".repeat(40), verdict: "approved" }), submittedAt: "2026-01-01" }]);
+    await run();
+    expect(lastSaid()).toMatch(/no new commits/);
+    expect(lastSaid().endsWith(`<!-- sentinel:skip=no-new-commits;type=code;sha=${HEAD} -->`)).toBe(true);
+  });
+});
+
 describe("runJob: errors and cleanup", () => {
   it("reports an unexpected error, cleans up the work directory and removes the reaction", async () => {
     h.runClaude.mockRejectedValue(new Error("boom"));

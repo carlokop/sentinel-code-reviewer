@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMarker, latestPassing, parseMarker } from "../src/review/marker.js";
+import { formatErrorMarker, formatMarker, formatSkipMarker, latestPassing, parseMarker } from "../src/review/marker.js";
 import { deriveVerdict, mergePasses } from "../src/review/verdict.js";
 
 const mk = (type: any, sha: string, verdict: any) => formatMarker({ type, sha, base: "1234567", verdict });
@@ -52,6 +52,17 @@ describe("marker: outcome counts (S1)", () => {
       { author: "sentinel[bot]", body: formatMarker({ ...m, sha: "bbbbbbb" }), submittedAt: "2026-01-02" },
     ];
     expect(latestPassing(reviews, "code", "sentinel[bot]")?.sha).toBe("aaaaaaa");
+  });
+});
+
+describe("error and skip markers (S2)", () => {
+  it("formats error, too_big with lines and parts, and skip", () => {
+    expect(formatErrorMarker({ error: "timeout", type: "code", sha: "abc1234" })).toBe("<!-- sentinel:error=timeout;type=code;sha=abc1234 -->");
+    expect(formatErrorMarker({ error: "too_big", type: "security", sha: "abc1234", lines: 5000, parts: 13 })).toBe("<!-- sentinel:error=too_big;type=security;sha=abc1234;lines=5000;parts=13 -->");
+    expect(formatSkipMarker({ type: "code", sha: "abc1234" })).toBe("<!-- sentinel:skip=no-new-commits;type=code;sha=abc1234 -->");
+  });
+  it("is not an outcome marker", () => {
+    expect(parseMarker(formatErrorMarker({ error: "timeout", type: "code", sha: "abc1234" }))).toBeNull();
   });
 });
 
