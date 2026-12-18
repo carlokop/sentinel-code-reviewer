@@ -30,6 +30,14 @@ describe("buildReview", () => {
     expect(r.comments[0]).toMatchObject({ path: "src/a.ts", line: 2, side: "RIGHT" });
     expect(r.body).toMatch(/ELSEWHERE/);
   });
+  it("writes the counts of all findings, the questions and the number of parts in the marker", () => {
+    const r = buildReview({ ...base, findings: [f({}), f({ severity: "low", title: "l1" }), f({ severity: "low", title: "l2", line: 77 })], questions: ["q"], parts: 3 });
+    expect(parseMarker(r.body)).toMatchObject({ verdict: "changes", counts: { critical: 0, high: 1, medium: 0, low: 2, info: 0, questions: 1, gaps: 0, parts: 3 } });
+  });
+  it("uses parts=1 without parts and can carry the incomplete verdict", () => {
+    const r = buildReview({ ...base, findings: [], verdict: "incomplete" });
+    expect(parseMarker(r.body)).toMatchObject({ verdict: "incomplete", counts: { parts: 1, questions: 0 } });
+  });
   it("caps inline comments", () => {
     const r = buildReview({ ...base, maxInline: 1, findings: [f({}), f({ line: 3, title: "second" })] });
     expect(r.comments).toHaveLength(1);

@@ -31,6 +31,30 @@ describe("marker", () => {
   });
 });
 
+describe("marker: outcome counts (S1)", () => {
+  const counts = { critical: 1, high: 2, medium: 3, low: 4, info: 5, questions: 6, gaps: 0, parts: 3 };
+  const m = { type: "code" as const, sha: "abcdef1", base: "1234567", verdict: "incomplete" as const, counts };
+  it("writes the extended form and round-trips it", () => {
+    const text = formatMarker(m);
+    expect(text).toBe("<!-- sentinel:type=code;sha=abcdef1;base=1234567;verdict=incomplete;critical=1;high=2;medium=3;low=4;info=5;questions=6;gaps=0;parts=3 -->");
+    expect(parseMarker(`x ${text}`)).toEqual(m);
+  });
+  it("still accepts the old form, without counts", () => {
+    expect(parseMarker("<!-- sentinel:type=code;sha=abcdef1;base=1234567;verdict=changes -->")).toEqual({ type: "code", sha: "abcdef1", base: "1234567", verdict: "changes" });
+  });
+  it("rejects a half extended marker and keeps the end-of-body rule", () => {
+    expect(parseMarker("<!-- sentinel:type=code;sha=abcdef1;base=1234567;verdict=approved;critical=1 -->")).toBeNull();
+    expect(parseMarker(`${formatMarker({ ...m, verdict: "approved" })} trailing`)).toBeNull();
+  });
+  it("does not count an incomplete review as passing", () => {
+    const reviews = [
+      { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01" },
+      { author: "sentinel[bot]", body: formatMarker({ ...m, sha: "bbbbbbb" }), submittedAt: "2026-01-02" },
+    ];
+    expect(latestPassing(reviews, "code", "sentinel[bot]")?.sha).toBe("aaaaaaa");
+  });
+});
+
 describe("verdict", () => {
   it("is changes only for critical/high", () => {
     expect(deriveVerdict([f("medium"), f("low")])).toBe("approved");

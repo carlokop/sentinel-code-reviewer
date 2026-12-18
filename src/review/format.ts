@@ -1,5 +1,5 @@
-import type { Finding, ReviewType, Verdict } from "../types.js";
-import { formatMarker } from "./marker.js";
+import { SEVERITIES, type Finding, type ReviewType, type Verdict } from "../types.js";
+import { formatMarker, type MarkerCounts } from "./marker.js";
 
 export interface PassInfo { name: string; model: string; effort: string; fellBack?: "limit" | "refusal" }
 export interface InlineComment { path: string; line: number; start_line?: number; side: "RIGHT"; start_side?: "RIGHT"; body: string }
@@ -40,6 +40,7 @@ export function buildReview(a: {
   excluded: string[];
   questions?: string[];
   limitations?: string[];
+  parts?: number; // K of a review in parts; 1 without parts
 }): { body: string; comments: InlineComment[] } {
   const comments: InlineComment[] = [];
   const rest: Finding[] = [];
@@ -54,13 +55,15 @@ export function buildReview(a: {
     } else rest.push(f);
   }
   const label = a.type === "code" ? "Code review" : "Security review";
-  const verdictText = a.verdict === "approved" ? "✅ passed" : "⚠️ changes requested";
+  const verdictText = { approved: "✅ passed", changes: "⚠️ changes requested", incomplete: "⚠️ incomplete" }[a.verdict];
   const foot = [
     `Review range: \`${a.base.slice(0, 7)}..${a.head.slice(0, 7)}\``,
     ...a.passes.map((p) => `pass \`${p.name}\`: ${p.model} (${p.effort})${p.fellBack ? ` — fallback used (${p.fellBack === "limit" ? "limit" : "refusal"})` : ""}`),
   ];
   if (a.excluded.length) foot.push(`not included: ${a.excluded.slice(0, 15).map((e) => `\`${safePath(e)}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
-  const marker = formatMarker({ type: a.type, sha: a.head, base: a.base, verdict: a.verdict });
+  const counts = { ...Object.fromEntries(SEVERITIES.map((s) => [s, a.findings.filter((f) => f.severity === s).length])),
+    questions: a.questions?.length ?? 0, gaps: 0, parts: a.parts ?? 1 } as MarkerCounts; // gaps: 0 until S8
+  const marker = formatMarker({ type: a.type, sha: a.head, base: a.base, verdict: a.verdict, counts });
   const restItems = rest.map((f) => `- \`${safePath(f.file)}:${f.line}\`\n\n  ${findingText(f).replace(/\n/g, "\n  ")}`);
 
   // GitHub refuses a review body above ~65k characters. Keep the marker and the footer; drop the last
