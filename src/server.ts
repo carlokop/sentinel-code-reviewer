@@ -41,7 +41,7 @@ const log = (m: string) => console.log(JSON.stringify({ t: new Date().toISOStrin
 
 const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
   runJob(job, {
-    gh, agents, skills, prompts, botLogin, log, reactionOf: (id) => store.reactionOf(id),
+    gh, agents, skills, prompts, botLogin, log, reactionOf: (id) => store.reactionOf(id), onHead: (id, sha) => store.setHead(id, sha),
     workDir: env("WORK_DIR", "/work"),
     runner: { bin: env("CLAUDE_BIN", "claude"), oauthToken: secret("CLAUDE_CODE_OAUTH_TOKEN"), homeDir: "" },
   }), log);
@@ -49,11 +49,9 @@ const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
 // Startup: jobs that were running died with the old process; queued ones continue.
 for (const j of store.failRunning()) {
   const text = "Sentinel: the service restarted during this review; please request it again.";
-  // The marker needs the head sha, which the job store does not keep: look it up; without it the plain text goes out.
-  gh.getPull(j.installation, j.repo, j.pr)
-    .then((p) => `\n\n${formatErrorMarker({ error: "restart", type: j.type, sha: p.headSha })}`, () => "")
-    .then((mark) => gh.comment(j.installation, j.repo, j.pr, text + mark))
-    .catch(() => {});
+  // The marker carries the head the job stored; a job that died before it read the PR sends the plain text.
+  const mark = j.headSha ? `\n\n${formatErrorMarker({ error: "restart", type: j.type, sha: j.headSha })}` : "";
+  gh.comment(j.installation, j.repo, j.pr, text + mark).catch(() => {});
 }
 store.pruneDeliveries(7 * 86_400_000);
 store.prune(30 * 86_400_000);

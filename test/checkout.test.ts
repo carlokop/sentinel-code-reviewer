@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, lstat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TimeoutError } from "../src/claude/runner.js";
 import { excludePathspecs, Git, hardenAttributes, removeSymlinks } from "../src/review/checkout.js";
 import { commitsPatch } from "../src/review/context.js";
 
@@ -45,6 +46,20 @@ describe("Git", () => {
   it("gives up on a hanging git command", async () => {
     const git = new Git(repo(), undefined, { timeoutMs: 300 });
     await expect(git.git("hash-object", "--stdin")).rejects.toThrow();
+  });
+
+  it("never lets a call run past the deadline: a slow call is cut at the deadline, not after its own timeout", async () => {
+    const git = new Git(repo(), undefined, { timeoutMs: 60_000 });
+    git.deadline = Date.now() + 300;
+    const t0 = Date.now();
+    await expect(git.git("hash-object", "--stdin")).rejects.toBeInstanceOf(TimeoutError);
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+  it("fails at once when the deadline has passed, without running git, also through ok()", async () => {
+    const git = new Git(repo(), undefined);
+    git.deadline = Date.now() - 1;
+    await expect(git.git("--version")).rejects.toBeInstanceOf(TimeoutError);
+    await expect(git.ok("--version")).rejects.toBeInstanceOf(TimeoutError);
   });
 
   it("uses a home outside the checkout when asked", () => {

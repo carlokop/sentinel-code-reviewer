@@ -78,7 +78,8 @@ function order(files: FilePatch[]): { file: FilePatch; group: string }[] {
 interface Item { fi: number; h: number } // h = -1: file without hunks
 interface Atom { items: Item[]; lines: number }
 
-const UNDER_MIN = 1000, CUT_FILE = 300, CUT_GROUP = 200, CUT_DIR = 30, BALANCE = 0.01;
+// Under the minimum: a part of several hunks must not happen when 200-400 is possible; a single hunk may, but only as a last resort.
+const UNDER_MIN = 1e6, UNDER_SINGLE = 8, CUT_FILE = 300, CUT_GROUP = 200, CUT_DIR = 30, BALANCE = 0.01;
 
 export function planParts(files: FilePatch[], opts: { partLines?: number; minPartLines?: number } = {}): Part[] {
   const maxL = opts.partLines ?? 400, minL = opts.minPartLines ?? 200;
@@ -130,7 +131,7 @@ export function planParts(files: FilePatch[], opts: { partLines?: number; minPar
         if (s > maxL && i - j > 1) break;
         const before = best[p - 1]![j]!;
         if (before === Infinity) continue;
-        const cost = before + (j > 0 ? cutCost[j]! : 0) + (s < minL ? (minL - s) * UNDER_MIN : 0) + BALANCE * (s - T) ** 2;
+        const cost = before + (j > 0 ? cutCost[j]! : 0) + (s < minL ? (minL - s) * (i - j > 1 ? UNDER_MIN : UNDER_SINGLE) : 0) + BALANCE * (s - T) ** 2;
         if (cost < best[p]![i]!) { best[p]![i] = cost; prev[p]![i] = j; }
       }
     }

@@ -90,6 +90,9 @@ beforeAll(async () => {
   const seed = new JobStore(dbPath);
   seed.enqueue({ repo: "carlokop/old", pr: 1, installation: 7, type: "code", modelAlias: null, effort: null, commentId: 1, commentKind: "issue" });
   seed.claim();
+  const withHead = seed.enqueue({ repo: "carlokop/old2", pr: 2, installation: 7, type: "security", modelAlias: null, effort: null, commentId: 2, commentKind: "issue" })!;
+  seed.claim();
+  seed.setHead(withHead, "b".repeat(40));
   seed.db.close();
 
   const port = await freePort();
@@ -108,10 +111,8 @@ beforeAll(async () => {
     CONCURRENCY: "1",
     RATE_LIMIT_PER_MIN: "200",
   });
-  h.gh.getPull.mockResolvedValue({ state: "open", headSha: "a".repeat(40), baseRef: "main", title: "", body: "" });
   await import("../src/server.js");
   inspect = new JobStore(dbPath);
-  await waitFor(() => h.gh.comment.mock.calls.length > 0); // the restart notice looks up the head first
   startupComments = [...h.gh.comment.mock.calls];
 });
 
@@ -133,8 +134,14 @@ describe("startup", () => {
   it("marks a job that was running as failed and reports that in the PR", () => {
     const old = jobs().find((j) => j.repo === "carlokop/old");
     expect(old.status).toBe("failed");
-    expect(startupComments).toEqual([[7, "carlokop/old", 1, expect.stringContaining("restarted")]]);
-    expect(String(startupComments[0]![3]).endsWith(`<!-- sentinel:error=restart;type=code;sha=${"a".repeat(40)} -->`)).toBe(true);
+    expect(startupComments).toEqual([
+      [7, "carlokop/old", 1, expect.stringContaining("restarted")],
+      [7, "carlokop/old2", 2, expect.stringContaining("restarted")],
+    ]);
+    // the sha the job stored; without a stored sha the plain text goes out (no lookup of the current head)
+    expect(String(startupComments[0]![3])).not.toContain("<!--");
+    expect(String(startupComments[1]![3]).endsWith(`<!-- sentinel:error=restart;type=security;sha=${"b".repeat(40)} -->`)).toBe(true);
+    expect(h.gh.getPull).not.toHaveBeenCalled();
   });
 });
 

@@ -80,6 +80,32 @@ describe("JobStore: parts override", () => {
   });
 });
 
+describe("JobStore: reviewed head", () => {
+  it("keeps the head sha set by the job and returns it when a running job is failed", () => {
+    const s = new JobStore(":memory:");
+    const a = s.enqueue(job())!;
+    s.enqueue(job({ pr: 2 }));
+    s.claim(); s.claim();
+    s.setHead(a, "abc1234");
+    const failed = s.failRunning();
+    expect(failed.find((j) => j.pr === 1)!.headSha).toBe("abc1234");
+    expect(failed.find((j) => j.pr === 2)!.headSha).toBeNull();
+  });
+  it("adds head_sha to a database that has parts but not head_sha", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mig2-"));
+    const path = join(dir, "old.db");
+    const old = new Database(path);
+    old.exec(`CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, pr INTEGER NOT NULL, installation INTEGER NOT NULL,
+      type TEXT NOT NULL, model_alias TEXT, effort TEXT, comment_id INTEGER NOT NULL, comment_kind TEXT NOT NULL, reaction_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'queued', created_at INTEGER NOT NULL, error TEXT, parts INTEGER);
+      INSERT INTO jobs (repo, pr, installation, type, comment_id, comment_kind, created_at, parts) VALUES ('o/r', 3, 1, 'code', 5, 'issue', 1, 4);`);
+    old.close();
+    const s = new JobStore(path);
+    expect(s.claim()).toMatchObject({ pr: 3, parts: 4, headSha: null });
+    s.db.close();
+  });
+});
+
 describe("JobStore housekeeping and dedupe key", () => {
   it("keeps recent deliveries when pruning, so a replay is still refused", () => {
     const s = new JobStore(":memory:");

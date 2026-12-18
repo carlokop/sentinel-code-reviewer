@@ -1,3 +1,4 @@
+import { TimeoutError } from "../claude/runner.js";
 import { excludePathspecs, type Git } from "./checkout.js";
 
 /** Manifests and lockfiles: excluded from diff.patch (noise) but needed by the dependency-audit skill. */
@@ -34,13 +35,13 @@ export async function normFiles(git: Git, baseRef = "refs/remotes/origin/base"):
     try {
       const out = await git.git("ls-tree", "-r", "--name-only", baseRef, "--", d);
       paths.push(...out.split("\n").filter((p) => p.endsWith(".md")));
-    } catch { /* no such directory */ }
+    } catch (e) { if (e instanceof TimeoutError) throw e; /* no such directory */ }
   }
   const files: Record<string, string> = {};
   for (const p of paths.slice(0, MAX_NORM_FILES)) {
     try {
       files[p] = (await git.git("show", `${baseRef}:${p}`)).slice(0, MAX_NORM_BYTES);
-    } catch { /* does not exist on the base branch */ }
+    } catch (e) { if (e instanceof TimeoutError) throw e; /* does not exist on the base branch */ }
   }
   return files;
 }

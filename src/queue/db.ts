@@ -10,6 +10,7 @@ export interface Job {
   modelAlias: string | null;
   effort: Effort | null;
   parts: number | null; // maxParts override of this job; null = the configured maxParts
+  headSha: string | null; // head the job reviews; set once the job has read the PR (for the restart notice)
   commentId: number;
   commentKind: "issue" | "review";
   reactionId: number | null;
@@ -30,9 +31,10 @@ export class JobStore {
         status TEXT NOT NULL DEFAULT 'queued', created_at INTEGER NOT NULL, error TEXT
       );
     `);
-    // Databases from before the parts override lack this column: add it once (existing jobs get NULL = no override).
-    if (!(this.db.pragma("table_info(jobs)") as { name: string }[]).some((c) => c.name === "parts"))
-      this.db.exec("ALTER TABLE jobs ADD COLUMN parts INTEGER");
+    // Databases from before these columns lack them: add each once (existing jobs get NULL).
+    const have = (this.db.pragma("table_info(jobs)") as { name: string }[]).map((c) => c.name);
+    for (const [col, type] of [["parts", "INTEGER"], ["head_sha", "TEXT"]] as const)
+      if (!have.includes(col)) this.db.exec(`ALTER TABLE jobs ADD COLUMN ${col} ${type}`);
   }
 
   /** true if this delivery is new; false if it was seen before (dedupe on X-GitHub-Delivery). */
@@ -44,7 +46,7 @@ export class JobStore {
   }
 
   /** Same repo/pr/type/model/effort/parts already queued or running -> null (dedupe). */
-  enqueue(j: Omit<Job, "id" | "reactionId" | "parts"> & { parts?: number | null }, now = Date.now()): number | null {
+  enqueue(j: Omit<Job, "id" | "reactionId" | "parts" | "headSha"> & { parts?: number | null }, now = Date.now()): number | null {
     const dup = this.db.prepare(
       `SELECT id FROM jobs WHERE status IN ('queued','running') AND repo=? AND pr=? AND type=?
          AND model_alias IS ? AND effort IS ? AND parts IS ?`,
@@ -55,6 +57,10 @@ export class JobStore {
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     ).run(j.repo, j.pr, j.installation, j.type, j.modelAlias, j.effort, j.parts ?? null, j.commentId, j.commentKind, now);
     return Number(r.lastInsertRowid);
+  }
+
+  setHead(id: number, sha: string): void {
+    this.db.prepare("UPDATE jobs SET head_sha=? WHERE id=?").run(sha, id);
   }
 
   setReaction(id: number, reactionId: number | null): void {
@@ -99,7 +105,7 @@ export class JobStore {
 function toJob(r: any): Job {
   return {
     id: r.id, repo: r.repo, pr: r.pr, installation: r.installation, type: r.type,
-    modelAlias: r.model_alias, effort: r.effort, parts: r.parts ?? null, commentId: r.comment_id,
+    modelAlias: r.model_alias, effort: r.effort, parts: r.parts ?? null, headSha: r.head_sha ?? null, commentId: r.comment_id,
     commentKind: r.comment_kind, reactionId: r.reaction_id,
   };
 }

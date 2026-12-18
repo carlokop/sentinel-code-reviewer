@@ -11,6 +11,7 @@ const PATCH1 = vi.hoisted(() => "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.t
 const h = vi.hoisted(() => ({
   gitCalls: [] as string[][],
   gitHomes: [] as (string | undefined)[],
+  gits: [] as { deadline?: number }[],
   files: ["src/a.ts"] as string[],
   all: ["src/a.ts"] as string[],
   patch: PATCH1,
@@ -27,7 +28,8 @@ const numstatOf = (patch: string) => {
 vi.mock("../src/review/checkout.js", async (orig) => {
   const real = await orig<typeof import("../src/review/checkout.js")>();
   class FakeGit {
-    constructor(readonly cwd: string, _t?: string, opts?: { home?: string }) { h.gitHomes.push(opts?.home); }
+    deadline?: number;
+    constructor(readonly cwd: string, _t?: string, opts?: { home?: string }) { h.gitHomes.push(opts?.home); h.gits.push(this); }
     async git(...args: string[]): Promise<string> {
       h.gitCalls.push(args);
       if (h.gitDelayMs) await new Promise((r) => setTimeout(r, h.gitDelayMs));
@@ -77,7 +79,7 @@ const calls = () => h.runClaude.mock.calls as any[][]; // [opts, spec, cwd, syst
 
 beforeEach(() => {
   workDir = mkdtempSync(join(tmpdir(), "job-test-"));
-  h.gitCalls.length = 0; h.gitHomes.length = 0;
+  h.gitCalls.length = 0; h.gitHomes.length = 0; h.gits.length = 0;
   Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null, numstat: null, patch: PATCH1 });
   for (const m of [gh.token, gh.getPull, gh.listReviews, gh.createReview, gh.comment, gh.unreact, h.checkoutPull, h.runClaude]) m.mockClear();
   gh.getPull.mockResolvedValue({ state: "open", headSha: HEAD, baseRef: "main", title: "T", body: "B" });
@@ -242,10 +244,10 @@ describe("runJob: error and skip markers (S2)", () => {
     await run();
     expect(lastSaid().endsWith(mk("closed"))).toBe(true);
   });
-  it("ends an oversized diff with error=too_big", async () => {
+  it("ends an oversized diff (bytes) with error=too_big and the lines and parts that are known by then", async () => {
     h.diffError = Object.assign(new Error("maxBuffer length exceeded"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
     await expect(run()).rejects.toThrow();
-    expect(lastSaid().endsWith(mk("too_big"))).toBe(true);
+    expect(lastSaid().endsWith(mk("too_big", ";lines=2;parts=1"))).toBe(true); // the default patch changes 2 lines
   });
   it("sends the plain text without a marker when the head is not known yet", async () => {
     gh.getPull.mockRejectedValue(new Error("down"));
@@ -357,6 +359,42 @@ describe("runJob: review in parts (S7)", () => {
     expect(parseMarker(body())).toMatchObject({ counts: { parts: 1 } });
     expect(body()).not.toContain("was reviewed in");
     expect(calls()).toHaveLength(3);
+  });
+});
+
+describe("runJob: setup limit and review details (review S1-S7)", () => {
+  it("gives git the setup deadline, so no call can run past it", async () => {
+    const t0 = Date.now();
+    await run();
+    expect(h.gits).toHaveLength(1);
+    expect(h.gits[0]!.deadline).toBeGreaterThanOrEqual(t0 + agents.limits.setupTimeoutMs);
+    expect(h.gits[0]!.deadline).toBeLessThanOrEqual(Date.now() + agents.limits.setupTimeoutMs);
+  });
+  it("reports the head to the store as soon as it is known", async () => {
+    const onHead = vi.fn();
+    await run({}, { onHead });
+    expect(onHead).toHaveBeenCalledWith(1, HEAD);
+  });
+  it("gives a part over maxDiffBytes the lines and parts in the marker", async () => {
+    const lim = { ...agents, limits: { ...agents.limits, maxDiffBytes: 100 } };
+    setPatch([["src/a.ts", 300], ["src/b.ts", 300], ["src/c.ts", 300]]);
+    await expect(run({}, { agents: lim })).rejects.toThrow();
+    expect(said().at(-1)!.endsWith(`<!-- sentinel:error=too_big;type=code;sha=${HEAD};lines=900;parts=3 -->`)).toBe(true);
+  });
+  it("gives the integration pass only the diff of the files that are in more than one part", async () => {
+    const big = Array.from({ length: 4 }, (_, i) => `@@ -${i * 100 + 1} +${i * 100 + 1} @@\n${"+x\n".repeat(150)}`).join("");
+    h.patch = `diff --git a/big.ts b/big.ts\n--- a/big.ts\n+++ b/big.ts\n${big}diff --git a/small.ts b/small.ts\n--- a/small.ts\n+++ b/small.ts\n@@ -1 +1 @@\n${"+y\n".repeat(300)}`;
+    h.files = h.all = ["big.ts", "small.ts"];
+    const seen: string[][] = [];
+    h.runClaude.mockImplementation(async (_o: any, _s: any, cwd: string, system: string) => {
+      if (system.includes("INTEGRATION pass")) seen.push([readFileSync(join(cwd, "context/diff.patch"), "utf8"), readFileSync(join(cwd, "context/parts.json"), "utf8")]);
+      return okOut;
+    });
+    await run();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]![0]).toContain("+++ b/big.ts");
+    expect(seen[0]![0]).not.toContain("small.ts");
+    expect(JSON.parse(seen[0]![1]!).files_in_more_than_one_part).toEqual(["big.ts"]);
   });
 });
 

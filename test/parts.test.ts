@@ -89,10 +89,55 @@ describe("planParts: big files and hunks", () => {
     for (const p of ps) for (const f of p.files) for (let h = f.from; h < f.to; h++) seen.set(f.file.path, [...(seen.get(f.file.path) ?? []), h]);
     for (const f of fs) expect(seen.get(f.path)).toEqual(f.hunks.map((_, i) => i));
   });
+  it("keeps a file without changed lines that sorts first (it sticks to the next hunk)", () => {
+    const empty: FilePatch = { path: "aaa.png", header: "diff --git a/aaa.png b/aaa.png\nBinary files differ\n", hunks: [], lines: 0 };
+    const ps = planParts([fp("b.ts", 250), fp("c.ts", 250), empty]);
+    expect(ps[0]!.files[0]!.file.path).toBe("aaa.png");
+    expect(partPatch(ps[0]!)).toContain("Binary files differ");
+    expect(ps.flatMap((p) => p.files.map((f) => f.file.path)).sort()).toEqual(["aaa.png", "b.ts", "c.ts"]);
+  });
   it("gives files without changed lines (binary, rename, mode) a part too", () => {
     const empty: FilePatch = { path: "img.png", header: "diff --git a/img.png b/img.png\nBinary files differ\n", hunks: [], lines: 0 };
     const ps = planParts([empty, fp("a.ts", 250), fp("b.ts", 250)]);
     expect(ps.flatMap((p) => p.files.map((f) => f.file.path))).toContain("img.png");
+  });
+});
+
+describe("planParts: the 200-400 rule", () => {
+  it("does not make a part under 200 from several hunks when 200-400 is possible (review example)", () => {
+    const ps = planParts([fp("a.ts", 75, 357, 75, 50, 346)]);
+    for (const p of ps) {
+      const hunks = p.files.reduce((a, f) => a + f.to - f.from, 0);
+      if (hunks > 1) { expect(p.lines).toBeGreaterThanOrEqual(200); expect(p.lines).toBeLessThanOrEqual(400); }
+    }
+    expect(ps.reduce((a, p) => a + p.lines, 0)).toBe(903);
+  });
+  it("keeps the rule whenever a valid division with the same number of parts exists (small deterministic brute force)", () => {
+    let seed = 12345;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    let checked = 0;
+    for (let c = 0; c < 400; c++) {
+      const hunks = Array.from({ length: 2 + rnd(6) }, () => 1 + rnd(450));
+      const total = hunks.reduce((a, b) => a + b, 0);
+      if (total <= 400) continue;
+      const ps = planParts([fp("a.ts", ...hunks)]);
+      const ok = (sizes: number[], counts: number[]) => sizes.every((s, i) => counts[i] === 1 || (s >= 200 && s <= 400));
+      const planned = { sizes: ps.map((p) => p.lines), counts: ps.map((p) => p.files.reduce((a, f) => a + f.to - f.from, 0)) };
+      if (ok(planned.sizes, planned.counts)) { checked++; continue; }
+      // the plan broke the rule: then no division into the same number of parts may satisfy it
+      const k = ps.length, n = hunks.length;
+      for (let mask = 0; mask < 1 << (n - 1); mask++) {
+        const sizes: number[] = [], counts: number[] = [];
+        let s = hunks[0]!, cnt = 1;
+        for (let i = 1; i < n; i++) {
+          if (mask & (1 << (i - 1))) { sizes.push(s); counts.push(cnt); s = 0; cnt = 0; }
+          s += hunks[i]!; cnt++;
+        }
+        sizes.push(s); counts.push(cnt);
+        if (sizes.length === k) expect(ok(sizes, counts), JSON.stringify(hunks)).toBe(false);
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
   });
 });
 

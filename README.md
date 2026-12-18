@@ -22,7 +22,7 @@ Self-hosted GitHub App that reviews pull requests with Claude Code (headless, vi
 
 ## Configuration (`config/`, mounted read-only)
 
-- `AGENTS.md`: YAML frontmatter (model aliases, model/effort/fallback per type, limits: `maxDiffBytes` per part, `maxInlineComments`, `partLines`, `minPartLines`, `maxParts`, `partTimeoutMs`, `rangeTimeoutMs`, `setupTimeoutMs`, `excludeGlobs`; `maxFiles` and `jobTimeoutMs` no longer exist and are refused at startup) + general instructions for the agent.
+- `AGENTS.md`: YAML frontmatter (model aliases, model/effort/fallback per type, limits: `maxDiffBytes` per part, `maxInlineComments`, `partLines`, `minPartLines`, `maxParts`, `partTimeoutMs`, `rangeTimeoutMs`, `setupTimeoutMs`, `excludeGlobs`; `maxParts` is at most 12 and setup + range + 13 x part time must stay within 180 minutes, the wait limit of the caller; `maxFiles` and `jobTimeoutMs` no longer exist and are refused at startup) + general instructions for the agent.
 - `prompts/code.md`, `prompts/security.md`: prompt templates per type.
 - `skills/<name>/SKILL.md`: each skill is its own *pass* (its own `claude -p` run) on top of the **base pass**, which always runs. Findings are merged into one review. Shipped: `secrets-detection` and `dependency-audit` (security, `sonnet_55` `medium`), `rls-isolation-reviewer` (security, type default) and `design-drift` (code, type default). Frontmatter:
 

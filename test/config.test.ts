@@ -101,6 +101,13 @@ describe("config validation", () => {
     const { limits: l } = parseAgents(withLimits("  maxInlineComments: 5"));
     expect([l.partLines, l.minPartLines, l.maxParts, l.partTimeoutMs, l.rangeTimeoutMs, l.setupTimeoutMs]).toEqual([400, 200, 10, 720_000, 600_000, 300_000]);
   });
+  it("refuses limits that can exceed the 180 minutes of the caller, and maxParts above the override maximum of 12", () => {
+    expect(() => parseAgents(withLimits("  partTimeoutMs: 800000"))).toThrow(/180 minutes/);
+    expect(() => parseAgents(withLimits("  setupTimeoutMs: 2000000"))).toThrow(/180 minutes/);
+    expect(() => parseAgents(withLimits("  maxParts: 13"))).toThrow(/maxParts/);
+    expect(() => parseAgents(withLimits("  maxParts: 12"))).not.toThrow();
+    expect(() => parseAgents(withLimits("  partTimeoutMs: 700000"))).not.toThrow();
+  });
   it("no longer knows maxFiles and jobTimeoutMs, and refuses a minimum above half the part size", () => {
     expect(() => parseAgents(withLimits("  maxFiles: 10"))).toThrow(/maxFiles is unknown/);
     expect(() => parseAgents(withLimits("  jobTimeoutMs: 900000"))).toThrow(/jobTimeoutMs is unknown/);

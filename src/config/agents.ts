@@ -51,6 +51,10 @@ function parseLimits(raw: unknown): Limits {
     out[k] = r[k] as number;
   }
   // Every change above partLines must be cuttable into parts of at least minPartLines: ceil(N / partLines) parts need min <= partLines / 2.
+  // The caller (review-poll) waits 180 minutes. The longest job: setup + range + (override maximum 12 parts + integration) x part time.
+  if (out.maxParts > 12) throw new Error("AGENTS.md: limits.maxParts may be at most 12 (the largest value a parts= override can ask for)");
+  if (out.setupTimeoutMs + out.rangeTimeoutMs + 13 * out.partTimeoutMs > 180 * 60_000)
+    throw new Error("AGENTS.md: limits.setupTimeoutMs + rangeTimeoutMs + 13 x partTimeoutMs must stay within 180 minutes (the longest job, with parts=12 and the integration pass)");
   if (out.minPartLines * 2 > out.partLines) throw new Error("AGENTS.md: limits.minPartLines may be at most half of limits.partLines");
   if (r.excludeGlobs !== undefined) {
     if (!Array.isArray(r.excludeGlobs) || r.excludeGlobs.some((g) => typeof g !== "string" || !g))
