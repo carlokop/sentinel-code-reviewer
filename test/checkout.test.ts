@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TimeoutError } from "../src/claude/runner.js";
-import { excludePathspecs, Git, hardenAttributes, removeSymlinks } from "../src/review/checkout.js";
+import { checkoutPull, excludePathspecs, Git, hardenAttributes, removeSymlinks } from "../src/review/checkout.js";
 import { commitsPatch } from "../src/review/context.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "checkout-"));
@@ -114,4 +114,24 @@ describe("commitsPatch", () => {
     sh(d, "commit", "-qam", "merge");
     expect(await commitsPatch(new Git(d), "base0..HEAD", [])).toMatch(/EVIL-ONLY-IN-MERGE/);
   });
+});
+
+describe("checkoutPull", () => {
+  // A sha1 checkout cannot fetch from a sha256 repo ("mismatched algorithms"): the checkout must follow the source.
+  for (const format of ["sha1", "sha256"] as const) {
+    it(`checks out the PR head of a ${format} repo`, async () => {
+      const src = tmp();
+      sh(src, "init", "-q", "-b", "main", `--object-format=${format}`);
+      writeFileSync(join(src, "a.txt"), "base\n");
+      sh(src, "add", "-A"); sh(src, "commit", "-qm", "base");
+      writeFileSync(join(src, "a.txt"), "pr\n");
+      sh(src, "commit", "-qam", "pr");
+      const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: src }).toString().trim();
+      sh(src, "update-ref", "refs/pull/7/head", head);
+      sh(src, "reset", "-q", "--hard", "HEAD~1");
+      const dst = tmp();
+      await checkoutPull(new Git(dst), `file://${src}`, "main", 7, head);
+      expect(readFileSync(join(dst, "a.txt"), "utf8")).toBe("pr\n");
+    });
+  }
 });
