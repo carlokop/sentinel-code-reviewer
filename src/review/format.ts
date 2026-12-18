@@ -1,5 +1,6 @@
 import { SEVERITIES, type Finding, type ReviewType, type Verdict } from "../types.js";
 import { formatMarker, type MarkerCounts } from "./marker.js";
+import type { Part } from "./parts.js";
 
 export interface PassInfo { name: string; model: string; effort: string; fellBack?: "limit" | "refusal" }
 export interface InlineComment { path: string; line: number; start_line?: number; side: "RIGHT"; start_side?: "RIGHT"; body: string }
@@ -41,6 +42,7 @@ export function buildReview(a: {
   questions?: string[];
   limitations?: string[];
   parts?: number; // K of a review in parts; 1 without parts
+  header?: string; // notice at the top (the review in parts)
 }): { body: string; comments: InlineComment[] } {
   const comments: InlineComment[] = [];
   const rest: Finding[] = [];
@@ -63,13 +65,16 @@ export function buildReview(a: {
   if (a.excluded.length) foot.push(`not included: ${a.excluded.slice(0, 15).map((e) => `\`${safePath(e)}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
   const counts = { ...Object.fromEntries(SEVERITIES.map((s) => [s, a.findings.filter((f) => f.severity === s).length])),
     questions: a.questions?.length ?? 0, gaps: 0, parts: a.parts ?? 1 } as MarkerCounts; // gaps: 0 until S8
+  if ((a.parts ?? 1) > 1) foot.push(`parts: ${a.parts}`);
   const marker = formatMarker({ type: a.type, sha: a.head, base: a.base, verdict: a.verdict, counts });
   const restItems = rest.map((f) => `- \`${safePath(f.file)}:${f.line}\`\n\n  ${findingText(f).replace(/\n/g, "\n  ")}`);
 
   // GitHub refuses a review body above ~65k characters. Keep the marker and the footer; drop the last
   // (least severe) findings that have no inline place, and say so.
   const compose = (shown: number): string => {
-    const parts = [`## Sentinel ${label}: ${verdictText}`, sanitize(a.summary)];
+    const parts = [`## Sentinel ${label}: ${verdictText}`];
+    if (a.header) parts.push(a.header);
+    parts.push(sanitize(a.summary));
     for (const n of a.notes) parts.push(`> ${sanitize(n)}`);
     if (shown > 0) {
       parts.push(`### Findings${comments.length ? " without an inline place" : ""}`);
@@ -88,4 +93,17 @@ export function buildReview(a: {
   while (body.length > MAX_BODY && shown > 0) body = compose(--shown);
   if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - marker.length - 100)}\n\n> [... shortened: too long for a single review ...]\n\n${marker}`;
   return { body, comments };
+}
+
+/** Top-of-review notice for a change that was reviewed in parts. File names come from the PR: all through safePath. */
+export function partsNotice(lines: number, files: number, parts: Pick<Part, "files" | "lines">[]): string {
+  const out = [`> This change (${lines} lines in ${files} files) was reviewed in ${parts.length} parts. Each part was reviewed on its own, followed by an integration pass over the whole.`];
+  parts.forEach((p, i) => {
+    const names = [...new Set(p.files.map((f) => f.file.path))];
+    const dirs = [...new Set(names.map((n) => n.slice(0, n.lastIndexOf("/") + 1)).filter(Boolean))];
+    const list = (xs: string[], max: number) => xs.slice(0, max).map((x) => `\`${safePath(x)}\``).join(", ") + (xs.length > max ? ", …" : "");
+    const shown = names.map((n) => n.slice(n.lastIndexOf("/") + 1));
+    out.push(`> - Part ${i + 1}: ${p.lines} lines, ${names.length} file(s)${dirs.length ? `; directories ${list(dirs, 4)}` : ""}; files ${list(shown, 6)}`);
+  });
+  return out.join("\n");
 }

@@ -4,14 +4,16 @@ export interface Command {
   type: ReviewType;
   modelAlias?: string;
   effort?: Effort;
+  parts?: number; // override of maxParts for this review (1..12)
 }
+export const MAX_PARTS_OVERRIDE = 12;
 export type ParseResult =
   | { kind: "command"; command: Command }
   | { kind: "invalid"; reason: string }
   | null;
 
 /**
- * Finds the first `@<bot> <type> [model] [effort]` line outside quotes and code fences.
+ * Finds the first `@<bot> <type> [model] [effort] [parts=<n>]` line outside quotes and code fences.
  * Anything that is not a recognisable command returns null (silently ignored).
  */
 export function parseCommand(body: string, botName: string, aliases: string[]): ParseResult {
@@ -30,13 +32,19 @@ export function parseCommand(body: string, botName: string, aliases: string[]): 
       if ((EFFORTS as readonly string[]).includes(tok)) {
         if (command.effort) return { kind: "invalid", reason: `effort given twice (\`${raw}\`)` };
         command.effort = tok as Effort;
+      } else if (tok.startsWith("parts=")) {
+        if (command.parts !== undefined) return { kind: "invalid", reason: `parts given twice (\`${raw.slice(0, 40)}\`)` };
+        const v = tok.slice(6);
+        if (!/^\d{1,2}$/.test(v) || Number(v) < 1 || Number(v) > MAX_PARTS_OVERRIDE)
+          return { kind: "invalid", reason: `\`parts=\` needs a whole number from 1 to ${MAX_PARTS_OVERRIDE} (got \`${raw.slice(0, 40)}\`).` };
+        command.parts = Number(v);
       } else if (aliases.includes(tok)) {
         if (command.modelAlias) return { kind: "invalid", reason: `model given twice (\`${raw}\`)` };
         command.modelAlias = tok;
       } else {
         return {
           kind: "invalid",
-          reason: `unknown option \`${raw.slice(0, 40)}\`. Models: ${aliases.map((a) => `\`${a}\``).join(", ")}. Effort: ${EFFORTS.map((e) => `\`${e}\``).join(", ")}.`,
+          reason: `unknown option \`${raw.slice(0, 40)}\`. Models: ${aliases.map((a) => `\`${a}\``).join(", ")}. Effort: ${EFFORTS.map((e) => `\`${e}\``).join(", ")}. Parts: \`parts=1\` to \`parts=${MAX_PARTS_OVERRIDE}\`.`,
         };
       }
     }

@@ -9,17 +9,20 @@ Self-hosted GitHub App that reviews pull requests with Claude Code (headless, vi
 @sentinel security review
 @sentinel code review opus_55 high      # override model and/or effort
 @sentinel security review sonnet_55
+@sentinel code review parts=12          # allow up to 12 parts for this review (1-12)
 ```
 
 - Only logins in `ALLOWED_USERS` **and** with an owner/member/collaborator association are accepted. Everything else is silently ignored.
 - Model aliases and effort (`low|medium|high|xhigh|max`) come from `config/AGENTS.md`; an override applies to all passes and beats skills and type defaults. With an explicitly chosen model there is no fallback.
 - Defaults: code review = Opus 5.5 `medium`; security review = Fable 5.2 `medium`, with Opus 5.5 `high` as fallback **only** on a usage limit or refusal.
 - Range: commits since the last *passing review* (the bot's latest review of that type with `verdict=approved`); otherwise the whole PR. After a force-push: the whole PR, with a notice. Same head and no override: a short notice, no run. With an override the previous range is reviewed again.
-- The result is always a `COMMENT` review (never a formal approval) with inline comments where the line is in the diff, and a hidden marker `<!-- sentinel:type=…;sha=…;base=…;verdict=approved|changes -->`. The verdict follows from the findings (`changes` on critical/high); the model cannot soften it.
+- Size: a change above 400 changed lines (measured with `git diff --numstat`, without the excluded files) is reviewed in parts of 200-400 lines (files sorted by path, a test with the file it tests, a directory cut on a file boundary, a big file on a hunk boundary). Each part gets its own base pass and the skills whose paths match; `secrets-detection` and `dependency-audit` run once over the whole change, and an integration pass looks at what crosses the parts. More than `maxParts` (10) parts: no review, an error with the number of lines and parts; `parts=<n>` raises the limit for one review (same allowlist as every command). A part that runs out of time is reported under "Not or only partly checked" and the review does not pass.
+- Failure and skip messages end with a hidden marker `<!-- sentinel:error=timeout|limit|refusal|too_big|restart|closed|invalid|internal;type=…;sha=… -->` (`too_big` also `lines=N;parts=K`) or `<!-- sentinel:skip=no-new-commits;type=…;sha=… -->`.
+- The result is always a `COMMENT` review (never a formal approval) with inline comments where the line is in the diff, and a hidden marker `<!-- sentinel:type=…;sha=…;base=…;verdict=approved|changes|incomplete;critical=n;high=n;medium=n;low=n;info=n;questions=n;gaps=n;parts=n -->` (the old form up to the verdict is still read). The verdict follows from the findings (`changes` on critical/high); the model cannot soften it.
 
 ## Configuration (`config/`, mounted read-only)
 
-- `AGENTS.md`: YAML frontmatter (model aliases, model/effort/fallback per type, limits) + general instructions for the agent.
+- `AGENTS.md`: YAML frontmatter (model aliases, model/effort/fallback per type, limits: `maxDiffBytes` per part, `maxInlineComments`, `partLines`, `minPartLines`, `maxParts`, `partTimeoutMs`, `rangeTimeoutMs`, `setupTimeoutMs`, `excludeGlobs`; `maxFiles` and `jobTimeoutMs` no longer exist and are refused at startup) + general instructions for the agent.
 - `prompts/code.md`, `prompts/security.md`: prompt templates per type.
 - `skills/<name>/SKILL.md`: each skill is its own *pass* (its own `claude -p` run) on top of the **base pass**, which always runs. Findings are merged into one review. Shipped: `secrets-detection` and `dependency-audit` (security, `sonnet_55` `medium`), `rls-isolation-reviewer` (security, type default) and `design-drift` (code, type default). Frontmatter:
 

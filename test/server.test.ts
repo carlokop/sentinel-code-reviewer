@@ -192,6 +192,17 @@ describe("POST /webhooks/github: processing", () => {
     expect(jobs().find((j) => j.pr === 10).reaction_id).toBe(99);
   });
 
+  it("hands parts=<n> from the command to the job, and null without it", async () => {
+    await post(payload({ pr: 40, commentId: 1040, body: "@sentinel code review parts=5" }));
+    await waitFor(() => h.runJob.mock.calls.length === 1);
+    expect(h.runJob.mock.calls[0]![0]).toMatchObject({ pr: 40, parts: 5 });
+    await waitFor(() => jobs().find((j) => j.pr === 40)?.status === "done");
+    h.runJob.mockClear();
+    await post(payload({ pr: 41, commentId: 1041 }));
+    await waitFor(() => h.runJob.mock.calls.length === 1);
+    expect(h.runJob.mock.calls[0]![0]).toMatchObject({ pr: 41, parts: null });
+  });
+
   it("processes the same delivery only once", async () => {
     const body = payload({ pr: 11, commentId: 1011 });
     const first = await post(body, { delivery: "dup-1" });

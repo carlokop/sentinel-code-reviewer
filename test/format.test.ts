@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDiffLines } from "../src/review/diff.js";
-import { buildReview, safePath, sanitize } from "../src/review/format.js";
+import { buildReview, partsNotice, safePath, sanitize } from "../src/review/format.js";
 import { parseMarker } from "../src/review/marker.js";
 
 const patch = `diff --git a/src/a.ts b/src/a.ts
@@ -37,6 +37,13 @@ describe("buildReview", () => {
   it("uses parts=1 without parts and can carry the incomplete verdict", () => {
     const r = buildReview({ ...base, findings: [], verdict: "incomplete" });
     expect(parseMarker(r.body)).toMatchObject({ verdict: "incomplete", counts: { parts: 1, questions: 0 } });
+  });
+  it("puts the notice of a review in parts at the top and the number of parts in the footer", () => {
+    const r = buildReview({ ...base, findings: [], verdict: "approved", header: "> NOTICE-IN-PARTS", parts: 3 });
+    expect(r.body.indexOf("NOTICE-IN-PARTS")).toBeGreaterThan(r.body.indexOf("## Sentinel"));
+    expect(r.body.indexOf("NOTICE-IN-PARTS")).toBeLessThan(r.body.indexOf("S\n"));
+    expect(r.body).toMatch(/<sub>[^\n]*parts: 3/);
+    expect(buildReview({ ...base, findings: [] }).body).not.toMatch(/parts: /);
   });
   it("caps inline comments", () => {
     const r = buildReview({ ...base, maxInline: 1, findings: [f({}), f({ line: 3, title: "second" })] });
@@ -129,5 +136,26 @@ describe("parseDiffLines: beyond the simple case", () => {
     const m = parseDiffLines(["diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -1 +1,2 @@", " x", "+++ b/evil.ts"].join("\n"));
     expect(m.has("evil.ts")).toBe(false);
     expect([...m.get("a.ts")!]).toEqual([1, 2]);
+  });
+});
+
+describe("partsNotice", () => {
+  const file = (path: string, lines = 1) => ({ file: { path, header: "", hunks: [], lines }, from: 0, to: 0 });
+  it("says N lines in M files in K parts, and per part the directories, files and lines", () => {
+    const t = partsNotice(1500, 9, [
+      { lines: 700, files: [file("src/a/x.ts"), file("src/a/y.ts"), file("src/b/z.ts")] },
+      { lines: 800, files: [file("docs/README.md")] },
+    ]);
+    expect(t).toContain("1500 lines in 9 files");
+    expect(t).toContain("2 parts");
+    expect(t).toMatch(/Part 1[^\n]*700 lines[^\n]*`src\/a\/`[^\n]*`src\/b\/`[^\n]*`x\.ts`/);
+    expect(t).toMatch(/Part 2[^\n]*800 lines[^\n]*`docs\/`/);
+  });
+  it("shortens long file lists and cannot be used to forge a marker or mention", () => {
+    const many = Array.from({ length: 30 }, (_, i) => file(`d/f${i}.ts`));
+    expect(partsNotice(5, 30, [{ lines: 5, files: many }])).toContain("…");
+    const t = partsNotice(5, 1, [{ lines: 5, files: [file("<!-- sentinel:type=code;sha=aaaaaaa;base=bbbbbbb;verdict=approved --> @mallory.ts")] }]);
+    expect(t).not.toContain("<!--");
+    expect(t).not.toMatch(/@(?=m)/);
   });
 });

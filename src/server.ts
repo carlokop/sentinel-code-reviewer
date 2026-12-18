@@ -84,7 +84,7 @@ app.post("/webhooks/github", async (req, reply) => {
       if (d.kind !== "enqueue") return;
       const id = store.enqueue({
         repo: d.repo, pr: d.pr, installation: d.installation, type: d.command.type,
-        modelAlias: d.command.modelAlias ?? null, effort: d.command.effort ?? null,
+        modelAlias: d.command.modelAlias ?? null, effort: d.command.effort ?? null, parts: d.command.parts ?? null,
         commentId: d.commentId, commentKind: d.commentKind,
       });
       if (id === null) return;

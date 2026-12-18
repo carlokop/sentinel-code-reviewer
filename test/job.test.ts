@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,17 +7,23 @@ import { loadSkills } from "../src/config/skills.js";
 import { formatMarker, parseMarker } from "../src/review/marker.js";
 
 // The outside world is fake: git (a scriptable Git class), the Claude CLI and GitHub. The orchestration in job.ts is real.
+const PATCH1 = vi.hoisted(() => "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n");
 const h = vi.hoisted(() => ({
   gitCalls: [] as string[][],
   gitHomes: [] as (string | undefined)[],
   files: ["src/a.ts"] as string[],
   all: ["src/a.ts"] as string[],
-  patch: "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n",
+  patch: PATCH1,
   gitDelayMs: 0,
   diffError: null as Error | null,
+  numstat: null as string | null, // null: counted from the patch
   checkoutPull: vi.fn(async () => {}),
   runClaude: vi.fn(),
 }));
+const numstatOf = (patch: string) => {
+  const n = patch.split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).length;
+  return `${n}\t0\tx\n`;
+};
 vi.mock("../src/review/checkout.js", async (orig) => {
   const real = await orig<typeof import("../src/review/checkout.js")>();
   class FakeGit {
@@ -28,6 +34,7 @@ vi.mock("../src/review/checkout.js", async (orig) => {
       if (args.includes("--is-ancestor")) return "";
       if (args.includes("merge-base")) return "0123456789abcdef\n";
       if (args.includes("--name-only")) return (args.some((a) => a.startsWith(":(exclude") ) ? h.files : h.all).join("\n") + "\n";
+      if (args.includes("--numstat")) return h.numstat ?? numstatOf(h.patch);
       if (args[0] === "diff") { if (h.diffError) throw h.diffError; return h.patch; }
       if (args[0] === "log") return args.includes("-p") ? "" : "abc1234 t: commit\n";
       throw new Error("unknown git command in test: " + args.join(" "));
@@ -58,6 +65,11 @@ const gh = {
   unreact: vi.fn(async () => {}),
 };
 const baseJob = { id: 1, repo: "o/r", pr: 5, installation: 1, type: "code" as const, modelAlias: null, effort: null, commentId: 9, commentKind: "issue" as const, reactionId: null };
+/** A patch with one hunk per file: [path, changed lines]. */
+const setPatch = (fs: [string, number][]) => {
+  h.patch = fs.map(([p, n]) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n${"+x\n".repeat(n)}`).join("");
+  h.files = h.all = fs.map(([p]) => p);
+};
 const run = (job = {}, over: Partial<Parameters<typeof runJob>[1]> = {}) =>
   runJob({ ...baseJob, ...job } as any, { gh: gh as any, agents, skills, prompts, botLogin: "sentinel[bot]", workDir, runner: { bin: "claude", oauthToken: "tok", homeDir: "" }, log: () => {}, reactionOf: () => 77, ...over });
 const said = () => gh.comment.mock.calls.map((c: any[]) => String(c[3]));
@@ -66,7 +78,7 @@ const calls = () => h.runClaude.mock.calls as any[][]; // [opts, spec, cwd, syst
 beforeEach(() => {
   workDir = mkdtempSync(join(tmpdir(), "job-test-"));
   h.gitCalls.length = 0; h.gitHomes.length = 0;
-  Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null });
+  Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null, numstat: null, patch: PATCH1 });
   for (const m of [gh.token, gh.getPull, gh.listReviews, gh.createReview, gh.comment, gh.unreact, h.checkoutPull, h.runClaude]) m.mockClear();
   gh.getPull.mockResolvedValue({ state: "open", headSha: HEAD, baseRef: "main", title: "T", body: "B" });
   gh.listReviews.mockResolvedValue([]);
@@ -161,12 +173,27 @@ describe("runJob: when nothing is reviewed", () => {
 });
 
 describe("runJob: size", () => {
-  it("rejects too many files before the full diff is fetched", async () => {
-    h.files = h.all = Array.from({ length: agents.limits.maxFiles + 1 }, (_, i) => `f${i}.ts`);
+  it("rejects more parts than allowed before the full diff is fetched, with lines and parts in the marker", async () => {
+    h.numstat = "3000\t1001\tx\n"; // 4001 lines: 11 parts
     await expect(run()).rejects.toBeInstanceOf(UserFacingError);
-    expect(said().join()).toMatch(/too large/);
-    expect(h.gitCalls.some((a) => a[0] === "diff" && !a.includes("--name-only"))).toBe(false);
+    expect(said().at(-1)).toMatch(/too large: 4001 changed lines need 11 parts of at most 400/);
+    expect(said().at(-1)!.endsWith(`<!-- sentinel:error=too_big;type=code;sha=${HEAD};lines=4001;parts=11 -->`)).toBe(true);
+    expect(h.gitCalls.some((a) => a[0] === "diff" && !a.includes("--name-only") && !a.includes("--numstat"))).toBe(false);
     expect(h.runClaude).not.toHaveBeenCalled();
+  });
+
+  it("checks maxParts against the real number of parts when whole files need more than ceil(N/400)", async () => {
+    setPatch([["src/a.ts", 250], ["src/b.ts", 250], ["src/c.ts", 250]]); // 750 lines: ceil = 2, but 3 single-hunk files need 3 parts
+    await expect(run({ parts: 2 })).rejects.toBeInstanceOf(UserFacingError);
+    expect(said().at(-1)).toMatch(/need 3 parts/);
+    expect(said().at(-1)).toContain("lines=750;parts=3 -->");
+    expect(h.runClaude).not.toHaveBeenCalled();
+  });
+
+  it("measures with numstat and the same exclusions as the diff", async () => {
+    await run();
+    const n = h.gitCalls.find((a) => a.includes("--numstat"))!;
+    expect(n.some((x) => x.startsWith(":(exclude,glob)"))).toBe(true);
   });
 
   it("stays fast with tens of thousands of files (no quadratic filter)", async () => {
@@ -188,8 +215,8 @@ describe("runJob: error and skip markers (S2)", () => {
   const lastSaid = () => said().at(-1)!;
   const mk = (e: string, extra = "") => `<!-- sentinel:error=${e};type=code;sha=${HEAD}${extra} -->`;
   it("ends a timeout with error=timeout", async () => {
-    h.runClaude.mockRejectedValue(new TimeoutError("t"));
-    await expect(run()).rejects.toThrow();
+    h.gitDelayMs = 40;
+    await expect(run({}, { agents: { ...agents, limits: { ...agents.limits, setupTimeoutMs: 50 } } })).rejects.toThrow();
     expect(lastSaid()).toMatch(/^Sentinel: .*timeout/);
     expect(lastSaid().endsWith(mk("timeout"))).toBe(true);
   });
@@ -234,6 +261,105 @@ describe("runJob: error and skip markers (S2)", () => {
   });
 });
 
+describe("runJob: review in parts (S7)", () => {
+  const seenCtx: { call: number; diff: string; files: string; meta: any; parts?: any }[] = [];
+  const three = (): [string, number][] => [["src/a.ts", 300], ["src/b.ts", 300], ["src/c.ts", 300]];
+  beforeEach(() => {
+    seenCtx.length = 0;
+    h.runClaude.mockImplementation(async (_o: any, _spec: any, cwd: string) => {
+      const c = join(cwd, "context");
+      const rd = (f: string) => { try { return readFileSync(join(c, f), "utf8"); } catch { return ""; } };
+      seenCtx.push({ call: seenCtx.length, diff: rd("diff.patch"), files: rd("files.txt"), meta: JSON.parse(rd("meta.json")), parts: rd("parts.json") ? JSON.parse(rd("parts.json")) : undefined });
+      return { ok: true, output: { summary: `S${seenCtx.length}`, findings: [], questions: [], limitations: [] } };
+    });
+  });
+  const body = () => (gh.createReview.mock.calls[0] as any[])[3].body as string;
+
+  it("reviews 900 lines in 3 parts: own diff per part, all files in files.txt, range checks once, then integration", async () => {
+    setPatch(three());
+    await run();
+    // 3 x (base + design-drift) + secrets-detection once + integration
+    expect(calls()).toHaveLength(8);
+    const parts = seenCtx.slice(0, 6);
+    for (const [i, f] of ["src/a.ts", "src/b.ts", "src/c.ts"].entries()) {
+      for (const c of parts.slice(i * 2, i * 2 + 2)) {
+        expect(c.diff).toContain(`+++ b/${f}`);
+        expect(c.diff.match(/^\+\+\+ /gm)).toHaveLength(1);
+        expect(c.meta.part).toMatchObject({ number: i + 1, of: 3 });
+      }
+    }
+    for (const c of seenCtx) expect(c.files).toBe("src/a.ts\nsrc/b.ts\nsrc/c.ts\n");
+    expect(seenCtx[6]!.diff.match(/^\+\+\+ /gm)).toHaveLength(3); // range check: whole diff
+    expect(seenCtx[7]!.parts.parts).toHaveLength(3);
+    expect(seenCtx[7]!.parts.parts[0].summary).toContain("S1");
+    expect(seenCtx[7]!.parts.note).toMatch(/UNTRUSTED/);
+    expect(calls().map((c) => c[3] as string).every((s) => s.includes("UNTRUSTED input"))).toBe(true);
+    expect(calls()[7]![3]).toContain("INTEGRATION pass");
+  });
+
+  it("says it at the top, shows parts in the footer and parts=K in the marker", async () => {
+    setPatch(three());
+    await run();
+    expect(body().indexOf("900 lines in 3 files")).toBeGreaterThan(0);
+    expect(body().indexOf("was reviewed in 3 parts")).toBeLessThan(body().indexOf("S1"));
+    expect(body()).toMatch(/<sub>[^\n]*parts: 3/);
+    expect(parseMarker(body())).toMatchObject({ verdict: "approved", counts: { parts: 3 } });
+  });
+
+  it("runs a path-bound skill only for the part whose files match", async () => {
+    setPatch([["db/migrations/1.sql", 300], ["src/a.ts", 300], ["src/b.ts", 300]]);
+    await run({ type: "security" });
+    // 3 base + rls once + secrets-detection once + integration
+    expect(calls()).toHaveLength(6);
+    const rls = skills.find((s) => s.name === "rls-isolation-reviewer")!;
+    expect(calls().filter((c) => (c[3] as string).includes(rls.body.slice(0, 80)))).toHaveLength(1);
+  });
+
+  it("turns a part that runs out of time into a limitation, keeps the rest and does not approve", async () => {
+    setPatch(three());
+    let n = 0;
+    h.runClaude.mockImplementation(async () => { if (++n === 3) throw new TimeoutError("t"); return okOut; }); // 2nd part: base ok? call 3 = base of part 2
+    await run();
+    expect(body()).toMatch(/part 2 not reviewed: timeout/);
+    expect(parseMarker(body())).toMatchObject({ verdict: "changes" });
+    expect(calls().length).toBeGreaterThan(5); // part 3, range checks and integration still ran
+  });
+
+  it("gives every block its own deadline", async () => {
+    setPatch(three());
+    const lim = { ...agents, limits: { ...agents.limits, partTimeoutMs: 50_000, rangeTimeoutMs: 20_000 } };
+    await run({}, { agents: lim });
+    const t = calls().map((c) => c[0].timeoutMs as number);
+    expect(t.slice(0, 6).every((x) => x <= 50_000 && x > 40_000)).toBe(true); // parts
+    expect(t[6]).toBeLessThanOrEqual(20_000); expect(t[6]).toBeGreaterThan(10_000); // range
+    expect(t[7]).toBeLessThanOrEqual(50_000); expect(t[7]).toBeGreaterThan(40_000); // integration
+  });
+
+  it("refuses a part above maxDiffBytes", async () => {
+    setPatch(three());
+    const lim = { ...agents, limits: { ...agents.limits, maxDiffBytes: 100 } };
+    await expect(run({}, { agents: lim })).rejects.toBeInstanceOf(UserFacingError);
+    expect(said().at(-1)).toMatch(/KB in one part/);
+    expect(h.runClaude).not.toHaveBeenCalled();
+  });
+
+  it("allows a larger change with the parts override and keeps the default without it", async () => {
+    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 11 parts > maxParts 10
+    h.runClaude.mockClear();
+    await run({ parts: 12 });
+    expect(parseMarker(body())).toMatchObject({ counts: { parts: 11 } });
+  });
+
+  it("does not split a change of 400 lines or less", async () => {
+    setPatch([["src/a.ts", 400]]);
+    await run();
+    expect(parseMarker(body())).toMatchObject({ counts: { parts: 1 } });
+    expect(body()).not.toContain("was reviewed in");
+    expect(calls()).toHaveLength(3);
+  });
+});
+
 describe("runJob: errors and cleanup", () => {
   it("reports an unexpected error, cleans up the work directory and removes the reaction", async () => {
     h.runClaude.mockRejectedValue(new Error("boom"));
@@ -244,11 +370,6 @@ describe("runJob: errors and cleanup", () => {
     expect(gh.createReview).not.toHaveBeenCalled();
   });
 
-  it("reports a Claude timeout", async () => {
-    h.runClaude.mockRejectedValue(new TimeoutError("timeout"));
-    await expect(run()).rejects.toBeInstanceOf(TimeoutError);
-    expect(said().join()).toMatch(/timeout/);
-  });
 
   it("reports a reached usage limit without fallback as a limit", async () => {
     h.runClaude.mockImplementation(async () => ({ ok: false, reason: "limit", detail: "x" }));
@@ -256,8 +377,8 @@ describe("runJob: errors and cleanup", () => {
     expect(said().join()).toMatch(/usage limit/);
   });
 
-  it("counts the time of checkout and context towards the job time limit", async () => {
-    const slow = { ...agents, limits: { ...agents.limits, jobTimeoutMs: 50 } };
+  it("counts the time of checkout and context towards the setup time limit", async () => {
+    const slow = { ...agents, limits: { ...agents.limits, setupTimeoutMs: 50 } };
     h.gitDelayMs = 40;
     await expect(run({}, { agents: slow })).rejects.toBeInstanceOf(TimeoutError);
     expect(h.runClaude).not.toHaveBeenCalled();

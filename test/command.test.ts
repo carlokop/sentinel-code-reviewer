@@ -15,6 +15,16 @@ describe("parseCommand", () => {
     expect(p("@sentinel security review high sonnet_55")).toEqual({ kind: "command", command: { type: "security", modelAlias: "sonnet_55", effort: "high" } });
     expect(p("@sentinel codereview xhigh")).toEqual({ kind: "command", command: { type: "code", effort: "xhigh" } });
   });
+  it("parses parts=<n> next to model and effort, in any order", () => {
+    expect(p("@sentinel code review parts=3")).toEqual({ kind: "command", command: { type: "code", parts: 3 } });
+    expect(p("@sentinel security review high parts=12 sonnet_55")).toEqual({ kind: "command", command: { type: "security", effort: "high", modelAlias: "sonnet_55", parts: 12 } });
+    expect(p("@sentinel code review PARTS=1")).toEqual({ kind: "command", command: { type: "code", parts: 1 } });
+  });
+  it("refuses parts outside 1..12, non-integers and a second parts=", () => {
+    for (const bad of ["parts=0", "parts=13", "parts=-1", "parts=1.5", "parts=", "parts=abc", "parts=007x", "parts=99999999999999999999"])
+      expect(p(`@sentinel code review ${bad}`), bad).toMatchObject({ kind: "invalid", reason: expect.stringContaining("parts") });
+    expect(p("@sentinel code review parts=2 parts=3")).toMatchObject({ kind: "invalid" });
+  });
   it("reports unknown options and duplicates", () => {
     expect(p("@sentinel code review gpt4")).toMatchObject({ kind: "invalid" });
     expect(p("@sentinel code review low high")).toMatchObject({ kind: "invalid" });
