@@ -64,7 +64,8 @@ export class Git {
 
 /** Partial clone of the base repo + refs/pull/N/head (works for forks too); detached checkout of the head. */
 export async function checkoutPull(g: Git, repoUrl: string, baseRef: string, pr: number, head: string): Promise<void> {
-  await g.git("init", "-q");
+  // A sha1 repo cannot fetch from a sha256 one ("mismatched algorithms"); the head's length tells which the source uses.
+  await g.git("init", "-q", `--object-format=${head.length === 64 ? "sha256" : "sha1"}`);
   await g.git("remote", "add", "origin", repoUrl);
   await g.git("fetch", "-q", "--filter=blob:none", "origin",
     `+refs/heads/${baseRef}:refs/remotes/origin/base`, `+refs/pull/${pr}/head:refs/remotes/origin/pr`);
