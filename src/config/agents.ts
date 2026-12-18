@@ -5,10 +5,14 @@ import { EFFORTS, type Effort, type ReviewType } from "../types.js";
 export interface ModelRef { model: string; effort: Effort }
 export interface TypeConfig extends ModelRef { fallback?: ModelRef }
 export interface Limits {
-  maxDiffBytes: number;
-  maxFiles: number;
+  maxDiffBytes: number; // safety net per part
   maxInlineComments: number;
-  jobTimeoutMs: number;
+  partLines: number; // changed lines per part (at most)
+  minPartLines: number; // ... and at least, unless a part is a single hunk
+  maxParts: number; // more parts than this: the review is refused (too_big)
+  partTimeoutMs: number; // per part (and the integration pass), with its skills
+  rangeTimeoutMs: number; // secrets-detection and dependency-audit together
+  setupTimeoutMs: number; // checkout and context
   excludeGlobs: string[];
 }
 export interface AgentConfig {
@@ -20,13 +24,17 @@ export interface AgentConfig {
 
 const DEFAULT_LIMITS: Limits = {
   maxDiffBytes: 1_000_000,
-  maxFiles: 300,
   maxInlineComments: 30,
-  jobTimeoutMs: 15 * 60_000,
+  partLines: 400,
+  minPartLines: 200,
+  maxParts: 10,
+  partTimeoutMs: 12 * 60_000,
+  rangeTimeoutMs: 10 * 60_000,
+  setupTimeoutMs: 5 * 60_000,
   excludeGlobs: ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "*.min.js", "*.min.css", "dist/**"],
 };
 
-const NUMERIC_LIMITS = ["maxDiffBytes", "maxFiles", "maxInlineComments", "jobTimeoutMs"] as const;
+const NUMERIC_LIMITS = ["maxDiffBytes", "maxInlineComments", "partLines", "minPartLines", "maxParts", "partTimeoutMs", "rangeTimeoutMs", "setupTimeoutMs"] as const;
 
 /** A wrong limit must stop the service at startup, not silently switch a safeguard off (a string compares as NaN). */
 function parseLimits(raw: unknown): Limits {
@@ -42,6 +50,12 @@ function parseLimits(raw: unknown): Limits {
       throw new Error(`AGENTS.md: limits.${k} must be a positive integer`);
     out[k] = r[k] as number;
   }
+  // Every change above partLines must be cuttable into parts of at least minPartLines: ceil(N / partLines) parts need min <= partLines / 2.
+  // The caller (review-poll) waits 180 minutes. The longest job: setup + range + (override maximum 12 parts + integration) x part time.
+  if (out.maxParts > 12) throw new Error("AGENTS.md: limits.maxParts may be at most 12 (the largest value a parts= override can ask for)");
+  if (out.setupTimeoutMs + out.rangeTimeoutMs + 13 * out.partTimeoutMs > 180 * 60_000)
+    throw new Error("AGENTS.md: limits.setupTimeoutMs + rangeTimeoutMs + 13 x partTimeoutMs must stay within 180 minutes (the longest job, with parts=12 and the integration pass)");
+  if (out.minPartLines * 2 > out.partLines) throw new Error("AGENTS.md: limits.minPartLines may be at most half of limits.partLines");
   if (r.excludeGlobs !== undefined) {
     if (!Array.isArray(r.excludeGlobs) || r.excludeGlobs.some((g) => typeof g !== "string" || !g))
       throw new Error("AGENTS.md: limits.excludeGlobs must be a list of glob patterns");

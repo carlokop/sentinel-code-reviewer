@@ -43,6 +43,21 @@ describe("decide", () => {
   });
 });
 
+describe("decide: parts=<n>", () => {
+  const body = (b: string, o: any = {}) => payload({ comment: { ...payload().comment, body: b, ...o } });
+  it("passes parts to the job for an allowed user", () => {
+    expect(decide("issue_comment", body("@sentinel code review parts=4"), cfg)).toMatchObject({ kind: "enqueue", command: { type: "code", parts: 4 } });
+  });
+  it("ignores parts=<n> from everyone who does not pass the allowlist, without a reply", () => {
+    expect(decide("issue_comment", body("@sentinel code review parts=4", { user: { login: "mallory", type: "User" } }), cfg)).toEqual({ kind: "ignore" });
+    expect(decide("issue_comment", body("@sentinel code review parts=4", { author_association: "CONTRIBUTOR" }), cfg)).toEqual({ kind: "ignore" });
+    expect(decide("issue_comment", body("@sentinel code review parts=999", { user: { login: "mallory", type: "User" } }), cfg)).toEqual({ kind: "ignore" });
+  });
+  it("replies to an allowed user with an invalid value", () => {
+    expect(decide("issue_comment", body("@sentinel code review parts=13"), cfg)).toMatchObject({ kind: "reply", text: expect.stringContaining("parts") });
+  });
+});
+
 describe("decide: the allowlist comes before anything the bot would reply with", () => {
   const mallory = (o: any = {}) => payload({ comment: { ...payload().comment, user: { login: "mallory", type: "User" }, ...o } });
   it("ignores an outsider even on an invalid command (no reply containing text they chose)", () => {

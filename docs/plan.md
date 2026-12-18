@@ -24,7 +24,7 @@ Dockerfile, docker-compose.yml, .env.example, README.md, docs/adr/, GLOSSARY.md
 3. Effort values (`low|medium|high|xhigh|max`) and `--restricted` are verified against the CLI in the spike.
 4. Hostname `sentinel.carlokop.nl`, Caddy snippet; the Caddyfile on the NAS is the source of truth.
 5. Review always as `COMMENT`, never a formal approval.
-6. Tmpfs 1 GB, mem 3 GB, 2 cpus, timeout 15 min, max 30 inline comments, diff limit 1 MB / 300 files.
+6. Tmpfs 1 GB, mem 3 GB, 2 cpus, job time limits per block (setup 5 min, 12 min per part and for the integration pass, 10 min for the range checks), max 30 inline comments, diff limit 1 MB per part and a limit of 10 parts (400 changed lines each).
 7. No automatic retry; on restart: running → failed + error comment, queued → resumed.
 
 ## State after the build (additions to the list above)

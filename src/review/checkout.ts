@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { lstat, mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { TimeoutError } from "../claude/runner.js";
 
 const run = promisify(execFile);
 
@@ -13,6 +14,8 @@ export interface GitOptions {
 
 export class Git {
   readonly home: string;
+  /** Epoch ms after which no call may still run (the setup block): each call gets min(own timeout, time left). */
+  deadline?: number;
   private readonly timeoutMs: number;
   constructor(readonly cwd: string, private token?: string, opts: GitOptions = {}) {
     this.home = opts.home ?? cwd;
@@ -39,16 +42,23 @@ export class Git {
   }
 
   async git(...args: string[]): Promise<string> {
-    const { stdout } = await run(
-      "git",
-      ["-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "core.quotePath=false", ...args],
-      { cwd: this.cwd, env: this.env(), maxBuffer: 64 * 1024 * 1024, timeout: this.timeoutMs, killSignal: "SIGKILL" },
-    );
-    return stdout;
+    const left = this.deadline === undefined ? Infinity : this.deadline - Date.now();
+    if (left <= 0) throw new TimeoutError("setup-timeout");
+    try {
+      const { stdout } = await run(
+        "git",
+        ["-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "core.quotePath=false", ...args],
+        { cwd: this.cwd, env: this.env(), maxBuffer: 64 * 1024 * 1024, timeout: Math.min(this.timeoutMs, left), killSignal: "SIGKILL" },
+      );
+      return stdout;
+    } catch (e) {
+      if (this.deadline !== undefined && Date.now() >= this.deadline) throw new TimeoutError("setup-timeout");
+      throw e;
+    }
   }
 
   async ok(...args: string[]): Promise<boolean> {
-    try { await this.git(...args); return true; } catch { return false; }
+    try { await this.git(...args); return true; } catch (e) { if (e instanceof TimeoutError) throw e; return false; }
   }
 }
 

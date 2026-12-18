@@ -93,12 +93,29 @@ describe("shipped skills", () => {
 describe("config validation", () => {
   const withLimits = (limits: string) => `---\nmodels: {a: m1}\ntypes:\n  code: {model: a, effort: medium}\n  security: {model: a, effort: medium}\nlimits:\n${limits}\n---\nbody`;
   it("accepts valid limits and keeps the defaults for what is not set", () => {
-    const c = parseAgents(withLimits("  maxFiles: 10"));
-    expect(c.limits.maxFiles).toBe(10);
+    const c = parseAgents(withLimits("  maxParts: 4"));
+    expect(c.limits.maxParts).toBe(4);
     expect(c.limits.maxDiffBytes).toBeGreaterThan(0);
   });
+  it("has the defaults of the review in parts", () => {
+    const { limits: l } = parseAgents(withLimits("  maxInlineComments: 5"));
+    expect([l.partLines, l.minPartLines, l.maxParts, l.partTimeoutMs, l.rangeTimeoutMs, l.setupTimeoutMs]).toEqual([400, 200, 10, 720_000, 600_000, 300_000]);
+  });
+  it("refuses limits that can exceed the 180 minutes of the caller, and maxParts above the override maximum of 12", () => {
+    expect(() => parseAgents(withLimits("  partTimeoutMs: 800000"))).toThrow(/180 minutes/);
+    expect(() => parseAgents(withLimits("  setupTimeoutMs: 2000000"))).toThrow(/180 minutes/);
+    expect(() => parseAgents(withLimits("  maxParts: 13"))).toThrow(/maxParts/);
+    expect(() => parseAgents(withLimits("  maxParts: 12"))).not.toThrow();
+    expect(() => parseAgents(withLimits("  partTimeoutMs: 700000"))).not.toThrow();
+  });
+  it("no longer knows maxFiles and jobTimeoutMs, and refuses a minimum above half the part size", () => {
+    expect(() => parseAgents(withLimits("  maxFiles: 10"))).toThrow(/maxFiles is unknown/);
+    expect(() => parseAgents(withLimits("  jobTimeoutMs: 900000"))).toThrow(/jobTimeoutMs is unknown/);
+    expect(() => parseAgents(withLimits("  minPartLines: 201"))).toThrow(/minPartLines/);
+    expect(() => parseAgents(withLimits("  partLines: 100"))).toThrow(/minPartLines/); // default minimum 200 no longer fits
+  });
   it("rejects limits that would silently switch a safeguard off", () => {
-    for (const l of ['  jobTimeoutMs: "15m"', "  maxDiffBytes: -1", "  maxFiles: 0", "  maxInlineComments: 1.5", '  excludeGlobs: "dist/**"', "  excludeGlobs: [1]", "  maxFile: 10"])
+    for (const l of ['  partTimeoutMs: "12m"', "  maxDiffBytes: -1", "  maxParts: 0", "  maxInlineComments: 1.5", '  excludeGlobs: "dist/**"', "  excludeGlobs: [1]", "  maxFile: 10"])
       expect(() => parseAgents(withLimits(l)), l).toThrow(/limits/);
   });
   it("rejects alias names that cannot be used or would be shadowed", () => {

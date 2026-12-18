@@ -1,3 +1,7 @@
+import Database from "better-sqlite3";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { JobStore } from "../src/queue/db.js";
 import { Worker } from "../src/queue/worker.js";
@@ -42,6 +46,63 @@ describe("JobStore", () => {
     s.claim();
     expect(s.failRunning()).toHaveLength(1);
     expect(s.claim()).toMatchObject({ pr: 2 });
+  });
+});
+
+describe("JobStore: parts override", () => {
+  it("stores parts on the job and null without it", () => {
+    const s = new JobStore(":memory:");
+    s.enqueue(job({ parts: 4 }));
+    s.enqueue(job({ pr: 2 }));
+    expect(s.claim()).toMatchObject({ pr: 1, parts: 4 });
+    expect(s.claim()).toMatchObject({ pr: 2, parts: null });
+  });
+  it("does not dedupe a request with another parts value", () => {
+    const s = new JobStore(":memory:");
+    expect(s.enqueue(job({ parts: 4 }))).not.toBeNull();
+    expect(s.enqueue(job({ parts: 4 }))).toBeNull();
+    expect(s.enqueue(job({ parts: 5 }))).not.toBeNull();
+    expect(s.enqueue(job())).not.toBeNull();
+  });
+  it("migrates a database from before the parts column without losing jobs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mig-"));
+    const path = join(dir, "old.db");
+    const old = new Database(path);
+    old.exec(`CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, pr INTEGER NOT NULL, installation INTEGER NOT NULL,
+      type TEXT NOT NULL, model_alias TEXT, effort TEXT, comment_id INTEGER NOT NULL, comment_kind TEXT NOT NULL, reaction_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'queued', created_at INTEGER NOT NULL, error TEXT);
+      INSERT INTO jobs (repo, pr, installation, type, comment_id, comment_kind, created_at) VALUES ('o/r', 3, 1, 'code', 5, 'issue', 1);`);
+    old.close();
+    const s = new JobStore(path);
+    expect(s.claim()).toMatchObject({ pr: 3, parts: null });
+    s.db.close();
+    expect(() => new JobStore(path).db.close()).not.toThrow(); // a second start does not try to add the column again
+  });
+});
+
+describe("JobStore: reviewed head", () => {
+  it("keeps the head sha set by the job and returns it when a running job is failed", () => {
+    const s = new JobStore(":memory:");
+    const a = s.enqueue(job())!;
+    s.enqueue(job({ pr: 2 }));
+    s.claim(); s.claim();
+    s.setHead(a, "abc1234");
+    const failed = s.failRunning();
+    expect(failed.find((j) => j.pr === 1)!.headSha).toBe("abc1234");
+    expect(failed.find((j) => j.pr === 2)!.headSha).toBeNull();
+  });
+  it("adds head_sha to a database that has parts but not head_sha", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mig2-"));
+    const path = join(dir, "old.db");
+    const old = new Database(path);
+    old.exec(`CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, pr INTEGER NOT NULL, installation INTEGER NOT NULL,
+      type TEXT NOT NULL, model_alias TEXT, effort TEXT, comment_id INTEGER NOT NULL, comment_kind TEXT NOT NULL, reaction_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'queued', created_at INTEGER NOT NULL, error TEXT, parts INTEGER);
+      INSERT INTO jobs (repo, pr, installation, type, comment_id, comment_kind, created_at, parts) VALUES ('o/r', 3, 1, 'code', 5, 'issue', 1, 4);`);
+    old.close();
+    const s = new JobStore(path);
+    expect(s.claim()).toMatchObject({ pr: 3, parts: 4, headSha: null });
+    s.db.close();
   });
 });
 

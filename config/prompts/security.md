@@ -32,4 +32,4 @@ Severity: Critical = `critical`, High = `high`, Medium = `medium`, Low and Infor
 A new endpoint, a new authentication flow, a new external integration or a new flow of sensitive data without a threat model in the repo, or deviating from the existing model, is a question in `questions`: a threat model is needed or must be updated. Do not create it yourself.
 
 ## Scope
-A security review looks at the change in the range of this review. If the diff is very large (more than ~40 files or 2000 lines), limit yourself to the highest-risk modules (input from outside, authentication, authorization, data access) and say so in `limitations`.
+A security review looks at the change in the range of this review.

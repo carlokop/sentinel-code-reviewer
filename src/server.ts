@@ -8,6 +8,7 @@ import { createGithubClient } from "./github/client.js";
 import { JobStore } from "./queue/db.js";
 import { Worker } from "./queue/worker.js";
 import { runJob } from "./review/job.js";
+import { formatErrorMarker } from "./review/marker.js";
 import { readSecret } from "./secret.js";
 import { decide } from "./webhook/decide.js";
 import { verifySignature } from "./webhook/signature.js";
@@ -40,14 +41,18 @@ const log = (m: string) => console.log(JSON.stringify({ t: new Date().toISOStrin
 
 const worker = new Worker(store, Number(env("CONCURRENCY", "1")), (job) =>
   runJob(job, {
-    gh, agents, skills, prompts, botLogin, log, reactionOf: (id) => store.reactionOf(id),
+    gh, agents, skills, prompts, botLogin, log, reactionOf: (id) => store.reactionOf(id), onHead: (id, sha) => store.setHead(id, sha),
     workDir: env("WORK_DIR", "/work"),
     runner: { bin: env("CLAUDE_BIN", "claude"), oauthToken: secret("CLAUDE_CODE_OAUTH_TOKEN"), homeDir: "" },
   }), log);
 
 // Startup: jobs that were running died with the old process; queued ones continue.
-for (const j of store.failRunning())
-  gh.comment(j.installation, j.repo, j.pr, "Sentinel: the service restarted during this review; please request it again.").catch(() => {});
+for (const j of store.failRunning()) {
+  const text = "Sentinel: the service restarted during this review; please request it again.";
+  // The marker carries the head the job stored; a job that died before it read the PR sends the plain text.
+  const mark = j.headSha ? `\n\n${formatErrorMarker({ error: "restart", type: j.type, sha: j.headSha })}` : "";
+  gh.comment(j.installation, j.repo, j.pr, text + mark).catch(() => {});
+}
 store.pruneDeliveries(7 * 86_400_000);
 store.prune(30 * 86_400_000);
 
@@ -77,7 +82,7 @@ app.post("/webhooks/github", async (req, reply) => {
       if (d.kind !== "enqueue") return;
       const id = store.enqueue({
         repo: d.repo, pr: d.pr, installation: d.installation, type: d.command.type,
-        modelAlias: d.command.modelAlias ?? null, effort: d.command.effort ?? null,
+        modelAlias: d.command.modelAlias ?? null, effort: d.command.effort ?? null, parts: d.command.parts ?? null,
         commentId: d.commentId, commentKind: d.commentKind,
       });
       if (id === null) return;

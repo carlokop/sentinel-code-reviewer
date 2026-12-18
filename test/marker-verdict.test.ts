@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMarker, latestPassing, parseMarker } from "../src/review/marker.js";
+import { formatErrorMarker, formatMarker, formatSkipMarker, latestPassing, parseMarker } from "../src/review/marker.js";
 import { deriveVerdict, mergePasses } from "../src/review/verdict.js";
 
 const mk = (type: any, sha: string, verdict: any) => formatMarker({ type, sha, base: "1234567", verdict });
@@ -28,6 +28,41 @@ describe("marker", () => {
     expect(latestPassing(reviews, "code", "sentinel[bot]")?.sha).toBe("aaaaaaa");
     expect(latestPassing(reviews, "security", "sentinel[bot]")?.sha).toBe("ccccccc");
     expect(latestPassing([reviews[3]!], "code", "sentinel[bot]")).toBeNull();
+  });
+});
+
+describe("marker: outcome counts (S1)", () => {
+  const counts = { critical: 1, high: 2, medium: 3, low: 4, info: 5, questions: 6, gaps: 0, parts: 3 };
+  const m = { type: "code" as const, sha: "abcdef1", base: "1234567", verdict: "incomplete" as const, counts };
+  it("writes the extended form and round-trips it", () => {
+    const text = formatMarker(m);
+    expect(text).toBe("<!-- sentinel:type=code;sha=abcdef1;base=1234567;verdict=incomplete;critical=1;high=2;medium=3;low=4;info=5;questions=6;gaps=0;parts=3 -->");
+    expect(parseMarker(`x ${text}`)).toEqual(m);
+  });
+  it("still accepts the old form, without counts", () => {
+    expect(parseMarker("<!-- sentinel:type=code;sha=abcdef1;base=1234567;verdict=changes -->")).toEqual({ type: "code", sha: "abcdef1", base: "1234567", verdict: "changes" });
+  });
+  it("rejects a half extended marker and keeps the end-of-body rule", () => {
+    expect(parseMarker("<!-- sentinel:type=code;sha=abcdef1;base=1234567;verdict=approved;critical=1 -->")).toBeNull();
+    expect(parseMarker(`${formatMarker({ ...m, verdict: "approved" })} trailing`)).toBeNull();
+  });
+  it("does not count an incomplete review as passing", () => {
+    const reviews = [
+      { author: "sentinel[bot]", body: mk("code", "aaaaaaa", "approved"), submittedAt: "2026-01-01" },
+      { author: "sentinel[bot]", body: formatMarker({ ...m, sha: "bbbbbbb" }), submittedAt: "2026-01-02" },
+    ];
+    expect(latestPassing(reviews, "code", "sentinel[bot]")?.sha).toBe("aaaaaaa");
+  });
+});
+
+describe("error and skip markers (S2)", () => {
+  it("formats error, too_big with lines and parts, and skip", () => {
+    expect(formatErrorMarker({ error: "timeout", type: "code", sha: "abc1234" })).toBe("<!-- sentinel:error=timeout;type=code;sha=abc1234 -->");
+    expect(formatErrorMarker({ error: "too_big", type: "security", sha: "abc1234", lines: 5000, parts: 13 })).toBe("<!-- sentinel:error=too_big;type=security;sha=abc1234;lines=5000;parts=13 -->");
+    expect(formatSkipMarker({ type: "code", sha: "abc1234" })).toBe("<!-- sentinel:skip=no-new-commits;type=code;sha=abc1234 -->");
+  });
+  it("is not an outcome marker", () => {
+    expect(parseMarker(formatErrorMarker({ error: "timeout", type: "code", sha: "abc1234" }))).toBeNull();
   });
 });
 

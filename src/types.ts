@@ -16,7 +16,7 @@ export interface Finding {
   status?: "verified" | "probable" | "open";
 }
 
-export type Verdict = "approved" | "changes";
+export type Verdict = "approved" | "changes" | "incomplete";
 
 export interface PassOutput {
   summary: string;
