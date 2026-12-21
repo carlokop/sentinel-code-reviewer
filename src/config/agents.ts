@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import YAML from "yaml";
-import { EFFORTS, MAX_PARTS_HARD, type Effort, type ReviewType } from "../types.js";
+import { EFFORTS, type Effort, type ReviewType } from "../types.js";
 
 export interface ModelRef { model: string; effort: Effort }
 export interface TypeConfig extends ModelRef { fallback?: ModelRef }
@@ -53,11 +53,7 @@ function parseLimits(raw: unknown): Limits {
     out[k] = r[k] as number;
   }
   // Every change above partLines must be cuttable into parts of at least minPartLines: ceil(N / partLines) parts need min <= partLines / 2.
-  // The caller (review-poll) waits 180 minutes. The longest job: setup + range + (override maximum parts in rounds of partConcurrency + integration) x part time.
-  if (out.maxParts > MAX_PARTS_HARD) throw new Error(`AGENTS.md: limits.maxParts may be at most ${MAX_PARTS_HARD} (the largest value a parts= override can ask for)`);
-  const rounds = Math.ceil(MAX_PARTS_HARD / out.partConcurrency) + 1;
-  if (out.setupTimeoutMs + out.rangeTimeoutMs + rounds * out.partTimeoutMs > 180 * 60_000)
-    throw new Error(`AGENTS.md: limits.setupTimeoutMs + rangeTimeoutMs + ${rounds} x partTimeoutMs must stay within 180 minutes (the longest job, with parts=${MAX_PARTS_HARD}, partConcurrency=${out.partConcurrency} and the integration pass)`);
+  // No upper bound on parts and no startup check on the job length: every review posts a start marker with its parts and expected duration (startBudgetMinutes), and the caller waits for that.
   if (out.minPartLines * 2 > out.partLines) throw new Error("AGENTS.md: limits.minPartLines may be at most half of limits.partLines");
   if (r.excludeGlobs !== undefined) {
     if (!Array.isArray(r.excludeGlobs) || r.excludeGlobs.some((g) => typeof g !== "string" || !g))

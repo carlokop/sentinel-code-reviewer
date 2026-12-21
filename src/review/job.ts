@@ -7,14 +7,14 @@ import type { GithubClient } from "../github/client.js";
 import type { Job } from "../queue/db.js";
 import { PassError, planPass, runWithFallback, type Override } from "../claude/fallback.js";
 import { runClaude, TimeoutError, type RunnerOptions } from "../claude/runner.js";
-import { MAX_PARTS_HARD, type PassOutput } from "../types.js";
+import { type PassOutput } from "../types.js";
 import { checkoutPull, excludePathspecs, Git } from "./checkout.js";
 import { capText, commitsPatch, dependenciesPatch, normFiles } from "./context.js";
 import { parseDiffLines } from "./diff.js";
 import { buildReview, partsNotice, type PassInfo } from "./format.js";
 import { neededParts, partPatch, planParts, splitPatch } from "./parts.js";
 import { serviceLimitations } from "./limitations.js";
-import { formatErrorMarker, formatSkipMarker, latestPassing, type ErrorCode } from "./marker.js";
+import { formatErrorMarker, formatSkipMarker, formatStartMarker, latestPassing, startBudgetMinutes, type ErrorCode } from "./marker.js";
 import { decideRange } from "./range.js";
 import { mergePasses } from "./verdict.js";
 
@@ -133,7 +133,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const changed = numstat.split("\n").reduce((n, l) => { const [a, b] = l.split("\t"); return n + (Number(a) || 0) + (Number(b) || 0); }, 0); // binary: "-" counts 0
   const maxParts = job.parts ?? lim.maxParts;
   const tooManyParts = (needed: number) =>
-    new UserFacingError(`the change is too large: ${changed} changed lines need ${needed} parts of at most ${lim.partLines} lines, and at most ${maxParts} parts are allowed.${needed <= MAX_PARTS_HARD ? ` Request the review with \`parts=${needed}\` to allow it.` : " Split the pull request."}`, "too_big", { lines: changed, parts: needed });
+    new UserFacingError(`the change is too large: ${changed} changed lines need ${needed} parts of at most ${lim.partLines} lines, and at most ${maxParts} parts are allowed.${` Request the review with \`parts=${needed}\` to allow it.`}`, "too_big", { lines: changed, parts: needed });
   if (neededParts(changed, lim.partLines) > maxParts) throw tooManyParts(neededParts(changed, lim.partLines)); // cheap check before the full diff
   const tooBig = (why: string, parts = neededParts(changed, lim.partLines)) => new UserFacingError(`the change is too large (${why}; limit ${Math.round(lim.maxDiffBytes / 1024)} KB per part). Choose a smaller range or raise the limit in AGENTS.md.`, "too_big", { lines: changed, parts });
   let diff: string;
@@ -208,6 +208,9 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
     await writeFile(join(w, "context", "meta.json"), JSON.stringify({ ...meta, part: { number: i + 1, of: K, lines: plan[i]!.lines, files: plan[i]!.files.map((f) => f.file.path) } }, null, 2));
     return w;
   };
+  const rangeSkills = forType.filter((s) => RANGE_SKILLS.has(s.name) && skillApplies(s, all));
+  const budget = startBudgetMinutes({ parts: K, concurrency: lim.partConcurrency, setupMs: lim.setupTimeoutMs, rangeMs: rangeSkills.length ? lim.rangeTimeoutMs : 0, partMs: lim.partTimeoutMs });
+  await say(`Sentinel: ${job.type === "code" ? "code" : "security"} review started: ${K} ${K === 1 ? "part" : "parts"}, expected duration up to ${budget} minutes.\n\n${formatStartMarker({ type: job.type, sha: head, parts: K, budget })}`).catch(() => d.log(`job ${job.id}: start marker not posted`)); // the caller then falls back to its queue limit
   await pool(plan.map((_, i) => i), lim.partConcurrency, async (i) => {
     const part = plan[i]!, sink = partSinks[i]!;
     const paths = part.files.map((f) => f.file.path);
@@ -225,7 +228,6 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const tail = newSink(); // range checks and integration pass, after the parts
   const sinks = [...partSinks, tail];
 
-  const rangeSkills = forType.filter((s) => RANGE_SKILLS.has(s.name) && skillApplies(s, all));
   const rangeOutputs: PassOutput[] = [];
   if (rangeSkills.length) {
     await writeFile(join(ctx, "diff.patch"), diff);

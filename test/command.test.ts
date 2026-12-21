@@ -20,8 +20,12 @@ describe("parseCommand", () => {
     expect(p("@sentinel security review high parts=24 sonnet_55")).toEqual({ kind: "command", command: { type: "security", effort: "high", modelAlias: "sonnet_55", parts: 24 } });
     expect(p("@sentinel code review PARTS=1")).toEqual({ kind: "command", command: { type: "code", parts: 1 } });
   });
-  it("refuses parts outside 1..24, non-integers and a second parts=", () => {
-    for (const bad of ["parts=0", "parts=25", "parts=-1", "parts=1.5", "parts=", "parts=abc", "parts=007x", "parts=99999999999999999999"])
+  it("accepts parts above 24 (no hard maximum)", () => {
+    expect(p("@sentinel code review parts=25")).toEqual({ kind: "command", command: { type: "code", parts: 25 } });
+    expect(p("@sentinel security review parts=130")).toEqual({ kind: "command", command: { type: "security", parts: 130 } });
+  });
+  it("refuses parts below 1, non-integers, more than 4 digits and a second parts=", () => {
+    for (const bad of ["parts=0", "parts=10000", "parts=-1", "parts=1.5", "parts=", "parts=abc", "parts=007x", "parts=99999999999999999999"])
       expect(p(`@sentinel code review ${bad}`), bad).toMatchObject({ kind: "invalid", reason: expect.stringContaining("parts") });
     expect(p("@sentinel code review parts=2 parts=3")).toMatchObject({ kind: "invalid" });
   });

@@ -1,12 +1,11 @@
-import { EFFORTS, MAX_PARTS_HARD, type Effort, type ReviewType } from "../types.js";
+import { EFFORTS, type Effort, type ReviewType } from "../types.js";
 
 export interface Command {
   type: ReviewType;
   modelAlias?: string;
   effort?: Effort;
-  parts?: number; // override of maxParts for this review (1..24)
+  parts?: number; // override of maxParts for this review (any whole number from 1)
 }
-export const MAX_PARTS_OVERRIDE = MAX_PARTS_HARD;
 export type ParseResult =
   | { kind: "command"; command: Command }
   | { kind: "invalid"; reason: string }
@@ -35,8 +34,8 @@ export function parseCommand(body: string, botName: string, aliases: string[]): 
       } else if (tok.startsWith("parts=")) {
         if (command.parts !== undefined) return { kind: "invalid", reason: `parts given twice (\`${raw.slice(0, 40)}\`)` };
         const v = tok.slice(6);
-        if (!/^\d{1,2}$/.test(v) || Number(v) < 1 || Number(v) > MAX_PARTS_OVERRIDE)
-          return { kind: "invalid", reason: `\`parts=\` needs a whole number from 1 to ${MAX_PARTS_OVERRIDE} (got \`${raw.slice(0, 40)}\`).` };
+        if (!/^\d{1,4}$/.test(v) || Number(v) < 1)
+          return { kind: "invalid", reason: `\`parts=\` needs a whole number of 1 or more, at most 4 digits (got \`${raw.slice(0, 40)}\`).` };
         command.parts = Number(v);
       } else if (aliases.includes(tok)) {
         if (command.modelAlias) return { kind: "invalid", reason: `model given twice (\`${raw}\`)` };
@@ -44,7 +43,7 @@ export function parseCommand(body: string, botName: string, aliases: string[]): 
       } else {
         return {
           kind: "invalid",
-          reason: `unknown option \`${raw.slice(0, 40)}\`. Models: ${aliases.map((a) => `\`${a}\``).join(", ")}. Effort: ${EFFORTS.map((e) => `\`${e}\``).join(", ")}. Parts: \`parts=1\` to \`parts=${MAX_PARTS_OVERRIDE}\`.`,
+          reason: `unknown option \`${raw.slice(0, 40)}\`. Models: ${aliases.map((a) => `\`${a}\``).join(", ")}. Effort: ${EFFORTS.map((e) => `\`${e}\``).join(", ")}. Parts: \`parts=<n>\` with n a whole number of 1 or more.`,
         };
       }
     }

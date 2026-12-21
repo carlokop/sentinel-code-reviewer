@@ -386,6 +386,24 @@ describe("runJob: review in parts (S7)", () => {
     expect(h.runClaude).not.toHaveBeenCalled();
   });
 
+  it("posts a start marker with parts and budget before the parts run, and none when the review ends before planning", async () => {
+    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    await run({ parts: 24 });
+    const start = said().find((t) => t.includes("sentinel:start=1"))!;
+    expect(start.endsWith(`<!-- sentinel:start=1;type=code;sha=${HEAD};parts=11;budget=${5 + 5 * 12} -->`)).toBe(true); // code: no range checks, 4 rounds + integration
+    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    gh.comment.mockClear();
+    await expect(run()).rejects.toBeInstanceOf(UserFacingError); // too_big: refused before planning
+    expect(said().some((t) => t.includes("sentinel:start="))).toBe(false);
+  });
+
+  it("allows a change of more than 24 parts with the parts override (no hard maximum)", async () => {
+    setPatch(Array.from({ length: 30 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    await run({ parts: 30 });
+    expect(parseMarker(body())).toMatchObject({ counts: { parts: 30 } });
+    expect(said().some((t) => t.includes(";parts=30;budget="))).toBe(true);
+  });
+
   it("allows a larger change with the parts override and keeps the default without it", async () => {
     setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
     await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 11 parts > maxParts 10
