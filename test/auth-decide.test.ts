@@ -54,7 +54,7 @@ describe("decide: parts=<n>", () => {
     expect(decide("issue_comment", body("@sentinel code review parts=999", { user: { login: "mallory", type: "User" } }), cfg)).toEqual({ kind: "ignore" });
   });
   it("replies to an allowed user with an invalid value", () => {
-    expect(decide("issue_comment", body("@sentinel code review parts=13"), cfg)).toMatchObject({ kind: "reply", text: expect.stringContaining("parts") });
+    expect(decide("issue_comment", body("@sentinel code review parts=25"), cfg)).toMatchObject({ kind: "reply", text: expect.stringContaining("parts") });
   });
 });
 

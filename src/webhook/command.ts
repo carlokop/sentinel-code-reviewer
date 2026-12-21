@@ -1,12 +1,12 @@
-import { EFFORTS, type Effort, type ReviewType } from "../types.js";
+import { EFFORTS, MAX_PARTS_HARD, type Effort, type ReviewType } from "../types.js";
 
 export interface Command {
   type: ReviewType;
   modelAlias?: string;
   effort?: Effort;
-  parts?: number; // override of maxParts for this review (1..12)
+  parts?: number; // override of maxParts for this review (1..24)
 }
-export const MAX_PARTS_OVERRIDE = 12;
+export const MAX_PARTS_OVERRIDE = MAX_PARTS_HARD;
 export type ParseResult =
   | { kind: "command"; command: Command }
   | { kind: "invalid"; reason: string }

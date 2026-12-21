@@ -25,7 +25,7 @@ export const isTruncated = (text: string): boolean => text.includes(TRUNCATION_M
  * What the PR changes in these files is part of the diff and becomes a question.
  */
 const NORM_FILES = ["CLAUDE.md", "AGENTS.md", "CONSTRAINTS.md", "CODE_REVIEW.md", "GLOSSARY.md"];
-const NORM_DIRS = ["docs/adr"];
+const NORM_DIRS = ["docs/adr", "docs/slices"];
 const MAX_NORM_FILES = 40;
 const MAX_NORM_BYTES = 100_000;
 

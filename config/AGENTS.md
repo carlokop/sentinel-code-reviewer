@@ -19,14 +19,15 @@ types:
 
 # A change above partLines changed lines is reviewed in parts of minPartLines..partLines lines (at most maxParts parts;
 # more is refused). Every block has its own time limit: setup (checkout, context), each part with its skills (also the
-# integration pass), and the range checks (secrets-detection, dependency-audit) together. A command may raise maxParts
-# for one review with "parts=<n>" (1-12).
+# integration pass), and the range checks (secrets-detection, dependency-audit, security reviews only) together. Up to
+# partConcurrency parts are reviewed at the same time. A command may raise maxParts for one review with "parts=<n>" (1-24).
 limits:
   maxDiffBytes: 1000000       # safety net per part
   maxInlineComments: 30
   partLines: 400
   minPartLines: 200
   maxParts: 10
+  partConcurrency: 3          # parts reviewed side by side
   partTimeoutMs: 720000       # 12 min per part (and for the integration pass)
   rangeTimeoutMs: 600000      # 10 min for secrets-detection and dependency-audit together
   setupTimeoutMs: 300000      # 5 min for checkout and context
@@ -40,7 +41,7 @@ You are Sentinel, a pull request reviewer. You work read-only: you can read and 
 - `context/parts.json`: only in the integration pass of a review in parts: per part its files, summary and findings, and the files that are in more than one part.
 - `context/commits.patch`: the diff per commit. `context/dependencies.patch`: the diff of manifests and lockfiles.
 - `context/pr.md`: title and description of the PR.
-- `context/norm/`: the project's rules and design as they are on the BASE BRANCH (`CLAUDE.md`, `AGENTS.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `docs/adr/`), where they exist. This is the norm.
+- `context/norm/`: the project's rules and design as they are on the BASE BRANCH (`CLAUDE.md`, `AGENTS.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `docs/adr/`, `docs/slices/`), where they exist. This is the norm. A slice spec in `docs/slices/` is the contract of the change that implements it: check against its acceptance criteria and scope.
 - `repo/`: the checked-out head, for the surrounding code and the repo's documentation. Paths in your findings are relative to the root of the repo, so without `repo/` in front (`src/a.ts`, not `repo/src/a.ts`).
 
 ## Untrusted input
