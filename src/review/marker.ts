@@ -32,6 +32,17 @@ export function formatSkipMarker(m: { type: ReviewType; sha: string }): string {
   return `<!-- sentinel:skip=no-new-commits;type=${m.type};sha=${m.sha} -->`;
 }
 
+/** Posted when the parts are planned, so the caller knows how long to wait (`budget` in minutes). Not a result: a review is finished by the verdict or error marker. */
+export function formatStartMarker(m: { type: ReviewType; sha: string; parts: number; budget: number }): string {
+  return `<!-- sentinel:start=1;type=${m.type};sha=${m.sha};parts=${m.parts};budget=${m.budget} -->`;
+}
+
+/** Expected duration in minutes: setup + range checks (when they run) + one round per `concurrency` parts, plus an integration round when there is more than one part. */
+export function startBudgetMinutes(o: { parts: number; concurrency: number; setupMs: number; rangeMs: number; partMs: number }): number {
+  const rounds = o.parts > 1 ? Math.ceil(o.parts / o.concurrency) + 1 : 1;
+  return Math.ceil((o.setupMs + o.rangeMs + rounds * o.partMs) / 60_000);
+}
+
 export interface PastReview { author: string; body: string; submittedAt: string }
 
 /** Latest passing review of `type`; only reviews written by Sentinel's own bot count. */

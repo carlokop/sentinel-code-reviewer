@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { formatErrorMarker, formatMarker, formatSkipMarker, latestPassing, parseMarker } from "../src/review/marker.js";
+import { formatErrorMarker, formatMarker, formatSkipMarker, formatStartMarker, latestPassing, parseMarker, startBudgetMinutes } from "../src/review/marker.js";
 import { deriveVerdict, mergePasses } from "../src/review/verdict.js";
 
 const mk = (type: any, sha: string, verdict: any) => formatMarker({ type, sha, base: "1234567", verdict });
 const f = (severity: any, o: any = {}) => ({ file: "a.ts", line: 1, severity, title: "t", body: "b", ...o });
+
+describe("start marker", () => {
+  it("has parts and budget, and is no verdict marker", () => {
+    const s = formatStartMarker({ type: "security", sha: "abcdef1", parts: 10, budget: 75 });
+    expect(s).toBe("<!-- sentinel:start=1;type=security;sha=abcdef1;parts=10;budget=75 -->");
+    expect(parseMarker(s)).toBeNull();
+  });
+  it("expects setup + range + (rounds + integration) x part time, as the model says: 75 min at 10 parts and 123 at 24 (security)", () => {
+    const o = { concurrency: 3, setupMs: 5 * 60_000, partMs: 12 * 60_000 };
+    expect(startBudgetMinutes({ ...o, parts: 10, rangeMs: 10 * 60_000 })).toBe(75);
+    expect(startBudgetMinutes({ ...o, parts: 24, rangeMs: 10 * 60_000 })).toBe(123);
+    expect(startBudgetMinutes({ ...o, parts: 1, rangeMs: 0 })).toBe(17); // no integration pass for one part
+    expect(startBudgetMinutes({ ...o, parts: 10, rangeMs: 0 })).toBe(65);
+  });
+});
 
 describe("marker", () => {
   it("round-trips", () => {

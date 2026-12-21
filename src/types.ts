@@ -30,5 +30,3 @@ export interface ModelSpec {
   effort: Effort;
 }
 
-/** Most parts a review may have (the largest value a `parts=` override can ask for). */
-export const MAX_PARTS_HARD = 24;

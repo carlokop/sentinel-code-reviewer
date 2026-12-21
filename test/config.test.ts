@@ -102,13 +102,11 @@ describe("config validation", () => {
     expect([l.partLines, l.minPartLines, l.maxParts, l.partTimeoutMs, l.rangeTimeoutMs, l.setupTimeoutMs]).toEqual([400, 200, 10, 720_000, 600_000, 300_000]);
     expect(l.partConcurrency).toBe(3);
   });
-  it("refuses limits that can exceed the 180 minutes of the caller, and maxParts above the override maximum of 24", () => {
-    expect(() => parseAgents(withLimits("  partTimeoutMs: 1500000"))).toThrow(/180 minutes/);
-    expect(() => parseAgents(withLimits("  setupTimeoutMs: 5000000"))).toThrow(/180 minutes/);
-    expect(() => parseAgents(withLimits("  maxParts: 25"))).toThrow(/maxParts/);
-    expect(() => parseAgents(withLimits("  maxParts: 24"))).not.toThrow();
-    expect(() => parseAgents(withLimits("  partTimeoutMs: 700000"))).not.toThrow();
-    expect(() => parseAgents(withLimits("  partConcurrency: 1"))).toThrow(/180 minutes/); // 25 rounds of 12 minutes
+  it("has no startup check on the job length and no maximum for maxParts", () => {
+    expect(() => parseAgents(withLimits("  partTimeoutMs: 1500000"))).not.toThrow();
+    expect(() => parseAgents(withLimits("  maxParts: 25"))).not.toThrow();
+    expect(() => parseAgents(withLimits("  maxParts: 100"))).not.toThrow();
+    expect(() => parseAgents(withLimits("  partConcurrency: 1"))).not.toThrow();
     expect(() => parseAgents(withLimits("  partConcurrency: 0"))).toThrow(/positive integer/);
   });
   it("no longer knows maxFiles and jobTimeoutMs, and refuses a minimum above half the part size", () => {
