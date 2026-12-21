@@ -177,7 +177,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   await mkdir(home);
   const outputs: PassOutput[] = [];
   const infos: PassInfo[] = [];
-  const notDone: string[] = []; // blocks that ran out of time: until S8 they stop the review from passing
+  const notDone: string[] = []; // blocks that ran out of time: they make the review `incomplete`
   const user = "Review the pull request. Read context/meta.json, context/diff.patch, context/commits.txt, context/commits.patch, context/dependencies.patch, context/files.txt and context/pr.md; the project's rules and design as they are on the base branch are in context/norm/ (check against those, not against the version in the PR); the checked-out head is in repo/. Return only the requested JSON result.";
   const runPass = async (label: string, body: string, skill: Skill | undefined, prompt: string, end: number): Promise<PassOutput> => {
     if (Date.now() >= end) throw new TimeoutError("block-timeout");
@@ -240,8 +240,8 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   }
 
   const merged = mergePasses(outputs);
-  // Without S8 there is no `incomplete` yet: a block that did not finish means the review cannot pass.
-  const verdict = notDone.length && merged.verdict === "approved" ? "changes" : merged.verdict;
+  // A block that did not finish means the review cannot pass, but it is no request for changes either.
+  const verdict = notDone.length && merged.verdict === "approved" ? "incomplete" : merged.verdict;
   const review = buildReview({
     type: job.type, head, base: range.base, verdict, summary: merged.summary,
     findings: merged.findings, diffLines: parseDiffLines(diff), maxInline: lim.maxInlineComments,

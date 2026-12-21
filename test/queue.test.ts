@@ -30,13 +30,21 @@ describe("JobStore", () => {
     s.finish(id, "done");
     expect(s.enqueue(job())).not.toBeNull();
   });
-  it("locks per PR but lets other PRs run", () => {
+  it("locks per PR and type: code and security of one PR run side by side", () => {
     const s = new JobStore(":memory:");
     s.enqueue(job());
     s.enqueue(job({ type: "security" }));
     s.enqueue(job({ pr: 2 }));
     expect(s.claim()).toMatchObject({ pr: 1, type: "code" });
-    expect(s.claim()).toMatchObject({ pr: 2 }); // pr 1 locked
+    expect(s.claim()).toMatchObject({ pr: 1, type: "security" });
+    expect(s.claim()).toMatchObject({ pr: 2 });
+    expect(s.claim()).toBeNull();
+  });
+  it("does not start a second job of the same type for one PR", () => {
+    const s = new JobStore(":memory:");
+    s.enqueue(job());
+    s.enqueue(job({ modelAlias: "sonnet_55" }));
+    s.claim();
     expect(s.claim()).toBeNull();
   });
   it("fails running jobs on recovery and keeps queued ones", () => {

@@ -317,13 +317,13 @@ describe("runJob: review in parts (S7)", () => {
     expect(calls().filter((c) => (c[3] as string).includes(rls.body.slice(0, 80)))).toHaveLength(1);
   });
 
-  it("turns a part that runs out of time into a limitation, keeps the rest and does not approve", async () => {
+  it("turns a part that runs out of time into a limitation, keeps the rest and reports incomplete", async () => {
     setPatch(three());
     let n = 0;
     h.runClaude.mockImplementation(async () => { if (++n === 3) throw new TimeoutError("t"); return okOut; }); // 2nd part: base ok? call 3 = base of part 2
     await run();
     expect(body()).toMatch(/part 2 not reviewed: timeout/);
-    expect(parseMarker(body())).toMatchObject({ verdict: "changes" });
+    expect(parseMarker(body())).toMatchObject({ verdict: "incomplete" });
     expect(calls().length).toBeGreaterThan(5); // part 3, range checks and integration still ran
   });
 
