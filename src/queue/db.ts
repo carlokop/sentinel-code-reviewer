@@ -74,11 +74,11 @@ export class JobStore {
     return ((this.db.prepare("SELECT status s FROM jobs WHERE id=?").get(id) as any)?.s ?? null);
   }
 
-  /** Claims the oldest queued job whose PR has no running job (lock per PR). */
+  /** Claims the oldest queued job whose PR has no running job (lock per PR and type: a code and a security review of one PR may run side by side). */
   claim(): Job | null {
     const row = this.db.prepare(
       `SELECT * FROM jobs q WHERE status='queued'
-         AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.status='running' AND r.repo=q.repo AND r.pr=q.pr)
+         AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.status='running' AND r.repo=q.repo AND r.pr=q.pr AND r.type=q.type)
        ORDER BY id LIMIT 1`,
     ).get() as any;
     if (!row) return null;

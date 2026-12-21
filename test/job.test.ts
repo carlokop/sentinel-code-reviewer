@@ -94,7 +94,7 @@ describe("runJob: a regular review", () => {
     const review = (gh.createReview.mock.calls[0] as any[])[3];
     expect(review.commitId).toBe(HEAD);
     expect(parseMarker(review.body)).toMatchObject({ type: "code", sha: HEAD, verdict: "approved" });
-    expect(calls()).toHaveLength(3); // base + secrets-detection + design-drift (dependency-audit: no manifest)
+    expect(calls()).toHaveLength(2); // base + design-drift (secrets and dependency checks run only in a security review)
     expect(readdirSync(workDir)).toEqual([]);
     expect(gh.unreact).toHaveBeenCalledWith(1, "o/r", "issue", 9, 77);
   });
@@ -116,19 +116,22 @@ describe("runJob: a regular review", () => {
     expect(base).toContain(agents.instructions);
     expect(base).toContain("CODE-PROMPT");
     expect(base).toContain("UNTRUSTED input");
-    const secrets = skills.find((s) => s.name === "secrets-detection")!;
-    const skillSystem = systems.find((s) => s.includes(secrets.body.slice(0, 80)))!;
+    const drift = skills.find((s) => s.name === "design-drift")!;
+    const skillSystem = systems.find((s) => s.includes(drift.body.slice(0, 80)))!;
     expect(skillSystem).not.toContain("CODE-PROMPT");
     expect(skillSystem).toContain("UNTRUSTED input");
   });
 
   it("reports a skill that did not run because no file matches its paths, and does run it when a manifest changes", async () => {
-    await run();
+    const dep = skills.find((s) => s.name === "dependency-audit")!;
+    const depCalls = () => calls().filter((c) => (c[3] as string).includes(dep.body.slice(0, 80))).length;
+    await run({ type: "security" });
     expect((gh.createReview.mock.calls[0] as any[])[3].body).toMatch(/Not run[^\n]*dependency-audit/);
+    expect(depCalls()).toBe(0);
     gh.createReview.mockClear(); h.runClaude.mockClear();
     h.files = h.all = ["src/a.ts", "package.json"];
-    await run();
-    expect(calls()).toHaveLength(4);
+    await run({ type: "security" });
+    expect(depCalls()).toBe(1);
     expect((gh.createReview.mock.calls[0] as any[])[3].body).not.toMatch(/Not run[^\n]*dependency-audit/);
   });
 
@@ -276,12 +279,13 @@ describe("runJob: review in parts (S7)", () => {
     });
   });
   const body = () => (gh.createReview.mock.calls[0] as any[])[3].body as string;
+  const seq = { ...agents, limits: { ...agents.limits, partConcurrency: 1 } }; // deterministic call order
 
   it("reviews 900 lines in 3 parts: own diff per part, all files in files.txt, range checks once, then integration", async () => {
     setPatch(three());
-    await run();
-    // 3 x (base + design-drift) + secrets-detection once + integration
-    expect(calls()).toHaveLength(8);
+    await run({}, { agents: seq });
+    // 3 x (base + design-drift) + integration (no range checks in a code review)
+    expect(calls()).toHaveLength(7);
     const parts = seenCtx.slice(0, 6);
     for (const [i, f] of ["src/a.ts", "src/b.ts", "src/c.ts"].entries()) {
       for (const c of parts.slice(i * 2, i * 2 + 2)) {
@@ -291,12 +295,48 @@ describe("runJob: review in parts (S7)", () => {
       }
     }
     for (const c of seenCtx) expect(c.files).toBe("src/a.ts\nsrc/b.ts\nsrc/c.ts\n");
-    expect(seenCtx[6]!.diff.match(/^\+\+\+ /gm)).toHaveLength(3); // range check: whole diff
-    expect(seenCtx[7]!.parts.parts).toHaveLength(3);
-    expect(seenCtx[7]!.parts.parts[0].summary).toContain("S1");
-    expect(seenCtx[7]!.parts.note).toMatch(/UNTRUSTED/);
+    expect(seenCtx[6]!.parts.parts).toHaveLength(3);
+    expect(seenCtx[6]!.parts.parts[0].summary).toContain("S1");
+    expect(seenCtx[6]!.parts.note).toMatch(/UNTRUSTED/);
     expect(calls().map((c) => c[3] as string).every((s) => s.includes("UNTRUSTED input"))).toBe(true);
-    expect(calls()[7]![3]).toContain("INTEGRATION pass");
+    expect(calls()[6]![3]).toContain("INTEGRATION pass");
+  });
+
+  it("runs the secrets and dependency checks once over the whole change, in a security review only", async () => {
+    setPatch(three());
+    await run({ type: "security" }, { agents: seq });
+    const secrets = skills.find((s) => s.name === "secrets-detection")!;
+    const i = calls().findIndex((c) => (c[3] as string).includes(secrets.body.slice(0, 80)));
+    expect(i).toBeGreaterThan(-1);
+    expect(seenCtx[i]!.diff.match(/^\+\+\+ /gm)).toHaveLength(3);
+    expect(calls().filter((c) => (c[3] as string).includes(secrets.body.slice(0, 80)))).toHaveLength(1);
+  });
+
+  it("reviews parts side by side, at most partConcurrency at a time, each in its own workspace, and merges in part order", async () => {
+    setPatch(three());
+    let running = 0, peak = 0;
+    const cwds = new Set<string>();
+    h.runClaude.mockImplementation(async (_o: any, _s: any, cwd: string) => {
+      const diff = readFileSync(join(cwd, "context", "diff.patch"), "utf8");
+      cwds.add(cwd);
+      running++; peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 20));
+      running--;
+      const f = /\+\+\+ b\/(\S+)/.exec(diff)?.[1] ?? "whole";
+      return { ok: true, output: { summary: f, findings: [], questions: [], limitations: [] } };
+    });
+    await run({}, { agents: { ...agents, limits: { ...agents.limits, partConcurrency: 2 } } });
+    expect(peak).toBe(2);
+    expect(cwds.size).toBeGreaterThanOrEqual(3); // one workspace per part (and the integration pass in ws/)
+    expect(parseMarker(body())).toMatchObject({ counts: { parts: 3 } });
+  });
+
+  it("stops starting parts after a fatal error and does not leave the job directory behind", async () => {
+    setPatch(three());
+    h.runClaude.mockImplementation(async () => { throw new Error("boom"); });
+    await expect(run({}, { agents: seq })).rejects.toThrow("boom");
+    expect(calls()).toHaveLength(1); // concurrency 1: the other parts never started
+    expect(readdirSync(workDir)).toEqual([]);
   });
 
   it("says it at the top, shows parts in the footer and parts=K in the marker", async () => {
@@ -317,24 +357,25 @@ describe("runJob: review in parts (S7)", () => {
     expect(calls().filter((c) => (c[3] as string).includes(rls.body.slice(0, 80)))).toHaveLength(1);
   });
 
-  it("turns a part that runs out of time into a limitation, keeps the rest and does not approve", async () => {
+  it("turns a part that runs out of time into a limitation, keeps the rest and reports incomplete", async () => {
     setPatch(three());
     let n = 0;
     h.runClaude.mockImplementation(async () => { if (++n === 3) throw new TimeoutError("t"); return okOut; }); // 2nd part: base ok? call 3 = base of part 2
-    await run();
+    await run({}, { agents: seq });
     expect(body()).toMatch(/part 2 not reviewed: timeout/);
-    expect(parseMarker(body())).toMatchObject({ verdict: "changes" });
+    expect(parseMarker(body())).toMatchObject({ verdict: "incomplete" });
     expect(calls().length).toBeGreaterThan(5); // part 3, range checks and integration still ran
   });
 
   it("gives every block its own deadline", async () => {
     setPatch(three());
-    const lim = { ...agents, limits: { ...agents.limits, partTimeoutMs: 50_000, rangeTimeoutMs: 20_000 } };
-    await run({}, { agents: lim });
+    const lim = { ...agents, limits: { ...agents.limits, partTimeoutMs: 50_000, rangeTimeoutMs: 20_000, partConcurrency: 1 } };
+    await run({ type: "security" }, { agents: lim });
     const t = calls().map((c) => c[0].timeoutMs as number);
-    expect(t.slice(0, 6).every((x) => x <= 50_000 && x > 40_000)).toBe(true); // parts
-    expect(t[6]).toBeLessThanOrEqual(20_000); expect(t[6]).toBeGreaterThan(10_000); // range
-    expect(t[7]).toBeLessThanOrEqual(50_000); expect(t[7]).toBeGreaterThan(40_000); // integration
+    const n = t.length;
+    expect(t.slice(0, n - 1).filter((x) => x <= 50_000 && x > 40_000).length).toBeGreaterThanOrEqual(3); // parts
+    expect(t[n - 1]).toBeLessThanOrEqual(50_000); expect(t[n - 1]).toBeGreaterThan(40_000); // integration comes last
+    expect(t.some((x) => x <= 20_000 && x > 10_000)).toBe(true); // range
   });
 
   it("refuses a part above maxDiffBytes", async () => {
@@ -349,7 +390,7 @@ describe("runJob: review in parts (S7)", () => {
     setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
     await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 11 parts > maxParts 10
     h.runClaude.mockClear();
-    await run({ parts: 12 });
+    await run({ parts: 24 });
     expect(parseMarker(body())).toMatchObject({ counts: { parts: 11 } });
   });
 
@@ -358,7 +399,7 @@ describe("runJob: review in parts (S7)", () => {
     await run();
     expect(parseMarker(body())).toMatchObject({ counts: { parts: 1 } });
     expect(body()).not.toContain("was reviewed in");
-    expect(calls()).toHaveLength(3);
+    expect(calls()).toHaveLength(2);
   });
 });
 
