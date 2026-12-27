@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   patch: PATCH1,
   gitDelayMs: 0,
   diffError: null as Error | null,
+  own: null as string[] | null, // files the PR itself changes (merge-base..head); null: same as the range
   numstat: null as string | null, // null: counted from the patch
   checkoutPull: vi.fn(async () => {}),
   runClaude: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("../src/review/checkout.js", async (orig) => {
       if (h.gitDelayMs) await new Promise((r) => setTimeout(r, h.gitDelayMs));
       if (args.includes("--is-ancestor")) return "";
       if (args.includes("merge-base")) return "0123456789abcdef\n";
+      if (args.includes("--name-only") && args.includes(`0123456789abcdef..${HEAD}`) && h.own) return h.own.join("\n") + "\n";
       if (args.includes("--name-only")) return (args.some((a) => a.startsWith(":(exclude") ) ? h.files : h.all).join("\n") + "\n";
       if (args.includes("--numstat")) return h.numstat ?? numstatOf(h.patch);
       if (args[0] === "diff") { if (h.diffError) throw h.diffError; return h.patch; }
@@ -80,7 +82,7 @@ const calls = () => h.runClaude.mock.calls as any[][]; // [opts, spec, cwd, syst
 beforeEach(() => {
   workDir = mkdtempSync(join(tmpdir(), "job-test-"));
   h.gitCalls.length = 0; h.gitHomes.length = 0; h.gits.length = 0;
-  Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null, numstat: null, patch: PATCH1 });
+  Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null, numstat: null, own: null, patch: PATCH1 });
   for (const m of [gh.token, gh.getPull, gh.listReviews, gh.createReview, gh.comment, gh.unreact, h.checkoutPull, h.runClaude]) m.mockClear();
   gh.getPull.mockResolvedValue({ state: "open", headSha: HEAD, baseRef: "main", title: "T", body: "B" });
   gh.listReviews.mockResolvedValue([]);
@@ -146,6 +148,37 @@ describe("runJob: a regular review", () => {
     h.runClaude.mockClear();
     await run({ type: "security", id: 2 });
     expect(calls()[0]![1].model).toBe("claude-fable-5-2");
+  });
+});
+
+describe("runJob: range after a passing review", () => {
+  const passed = () => gh.listReviews.mockResolvedValue([{ author: "sentinel[bot]", submittedAt: "2026-01-01T00:00:00Z", body: formatMarker({ type: "code", sha: "1111111".repeat(5), base: "2222222".repeat(5), verdict: "approved" } as any) }]);
+  const fullDiff = () => h.gitCalls.find((a) => a[0] === "diff" && !a.includes("--name-only") && !a.includes("--numstat"))!;
+
+  it("with pr-only reviews only files the PR itself changes, not what a merge of the base branch brought in", async () => {
+    passed();
+    h.all = h.files = ["docs/from-base.md", "src/a.ts"];
+    h.own = ["src/a.ts", "src/unchanged-since-review.ts"];
+    await run({ prOnly: true });
+    expect(fullDiff().slice(fullDiff().indexOf("--") + 1)).toContain(":(literal)src/a.ts");
+    expect(fullDiff().join(" ")).not.toContain("from-base");
+    expect((gh.createReview.mock.calls[0] as any[])[3].body).toContain("1 file(s) changed only through the base branch");
+  });
+
+  it("keeps the whole range when none of its files belong to the PR (never an unlimited pathspec by accident)", async () => {
+    passed();
+    h.own = ["src/other.ts"];
+    await run({ prOnly: true });
+    expect(fullDiff().some((a) => a.startsWith(":(literal)"))).toBe(false);
+    expect(fullDiff()).toContain(".");
+  });
+
+  it("without pr-only the whole range is reviewed; exclude= adds globs to this review only", async () => {
+    passed();
+    h.own = ["src/a.ts"];
+    await run({ exclude: ["docs/**/*.svg"] });
+    expect(fullDiff()).toContain(".");
+    expect(fullDiff()).toContain(":(exclude,glob)docs/**/*.svg");
   });
 });
 

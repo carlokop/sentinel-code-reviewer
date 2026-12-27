@@ -123,13 +123,28 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
 
   // Measure first (names and line counts are cheap, the full diff is not), with the same exclusions as the diff itself.
   const spec = `${range.base}..${head}`;
-  const ex = excludePathspecs(lim.excludeGlobs);
-  const names = async (...extra: string[]) => (await git.git("diff", "--name-only", spec, "--", ".", ...extra)).split("\n").filter(Boolean);
-  const files = await names(...ex);
-  const all = await names();
+  const excludeGlobs = [...lim.excludeGlobs, ...(job.exclude ?? [])];
+  const ex = excludePathspecs(excludeGlobs);
+  const names = async (of: string, ...extra: string[]) => (await git.git("diff", "--name-only", "--no-renames", of, "--", ".", ...extra)).split("\n").filter(Boolean);
+  let files = await names(spec, ...ex);
+  let all = await names(spec);
+  // `pr-only`, since the last passing review: only files the PR itself changes. What a merge of the base branch brought in is already on the base.
+  let paths = ["."];
+  let fromBase = "";
+  if (job.prOnly && range.base !== mergeBase) {
+    const own = new Set(await names(`${mergeBase}..${head}`));
+    const kept = files.filter((f) => own.has(f));
+    // None left: keep the whole range (an empty pathspec list would mean "everything" anyway, but unannounced).
+    if (kept.length && kept.length < files.length) {
+      fromBase = `\`pr-only\`: ${files.length - kept.length} file(s) changed only through the base branch were not reviewed again.`;
+      files = kept;
+      all = all.filter((f) => own.has(f));
+      paths = kept.map((f) => `:(literal)${f}`);
+    }
+  }
   const inDiff = new Set(files);
   const excluded = all.filter((f) => !inDiff.has(f));
-  const numstat = await git.git("diff", "--numstat", spec, "--", ".", ...ex);
+  const numstat = await git.git("diff", "--numstat", spec, "--", ...paths, ...ex);
   const changed = numstat.split("\n").reduce((n, l) => { const [a, b] = l.split("\t"); return n + (Number(a) || 0) + (Number(b) || 0); }, 0); // binary: "-" counts 0
   const maxParts = job.parts ?? lim.maxParts;
   const tooManyParts = (needed: number) =>
@@ -138,7 +153,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const tooBig = (why: string, parts = neededParts(changed, lim.partLines)) => new UserFacingError(`the change is too large (${why}; limit ${Math.round(lim.maxDiffBytes / 1024)} KB per part). Choose a smaller range or raise the limit in AGENTS.md.`, "too_big", { lines: changed, parts });
   let diff: string;
   try {
-    diff = await git.git("diff", "--no-textconv", spec, "--", ".", ...ex);
+    diff = await git.git("diff", "--no-textconv", spec, "--", ...paths, ...ex);
   } catch (e: any) {
     if (e?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw tooBig("more than 64 MB");
     throw e;
@@ -155,7 +170,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   await mkdir(ctx);
   await writeFile(join(ctx, "files.txt"), files.join("\n") + "\n");
   await writeFile(join(ctx, "commits.txt"), capText(await git.git("log", "--format=%h %an: %s", spec), 200_000));
-  const commitsText = await commitsPatch(git, spec, lim.excludeGlobs);
+  const commitsText = await commitsPatch(git, spec, excludeGlobs);
   const dependenciesText = await dependenciesPatch(git, spec);
   await writeFile(join(ctx, "commits.patch"), commitsText);
   await writeFile(join(ctx, "dependencies.patch"), dependenciesText);
@@ -265,7 +280,7 @@ async function execute(job: Job, d: JobDeps, dir: string, say: (t: string) => Pr
   const review = buildReview({
     type: job.type, head, base: range.base, verdict, summary: merged.summary,
     findings: merged.findings, diffLines: parseDiffLines(diff), maxInline: lim.maxInlineComments,
-    passes: infos, notes: range.note ? [range.note] : [], excluded,
+    passes: infos, notes: [range.note, fromBase, job.exclude?.length ? `Excluded on request: ${job.exclude.map((g) => `\`${g}\``).join(", ")}.` : ""].filter(Boolean) as string[], excluded,
     questions: merged.questions, parts: K,
     header: K > 1 ? partsNotice(changed, files.length, plan) : undefined,
     limitations: [...merged.limitations, ...notDone, ...serviceLimitations({

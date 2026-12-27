@@ -58,6 +58,13 @@ describe("JobStore", () => {
 });
 
 describe("JobStore: parts override", () => {
+  it("stores the range options and does not dedupe a request with other ones", () => {
+    const s = new JobStore(":memory:");
+    expect(s.enqueue(job({ prOnly: true, exclude: ["a/**"] }))).not.toBeNull();
+    expect(s.enqueue(job({ prOnly: true, exclude: ["a/**"] }))).toBeNull();
+    expect(s.enqueue(job())).not.toBeNull();
+    expect(s.claim()).toMatchObject({ prOnly: true, exclude: ["a/**"] });
+  });
   it("stores parts on the job and null without it", () => {
     const s = new JobStore(":memory:");
     s.enqueue(job({ parts: 4 }));
