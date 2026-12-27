@@ -99,7 +99,7 @@ describe("config validation", () => {
   });
   it("has the defaults of the review in parts", () => {
     const { limits: l } = parseAgents(withLimits("  maxInlineComments: 5"));
-    expect([l.partLines, l.minPartLines, l.maxParts, l.partTimeoutMs, l.rangeTimeoutMs, l.setupTimeoutMs]).toEqual([400, 200, 10, 720_000, 600_000, 300_000]);
+    expect([l.partLines, l.minPartLines, l.maxParts, l.partTimeoutMs, l.rangeTimeoutMs, l.setupTimeoutMs]).toEqual([400, 200, 20, 720_000, 600_000, 300_000]);
     expect(l.partConcurrency).toBe(3);
   });
   it("has no startup check on the job length and no maximum for maxParts", () => {

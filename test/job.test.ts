@@ -212,10 +212,10 @@ describe("runJob: when nothing is reviewed", () => {
 
 describe("runJob: size", () => {
   it("rejects more parts than allowed before the full diff is fetched, with lines and parts in the marker", async () => {
-    h.numstat = "3000\t1001\tx\n"; // 4001 lines: 11 parts
+    h.numstat = "6000\t2001\tx\n"; // 8001 lines: 21 parts
     await expect(run()).rejects.toBeInstanceOf(UserFacingError);
-    expect(said().at(-1)).toMatch(/too large: 4001 changed lines need 11 parts of at most 400/);
-    expect(said().at(-1)!.endsWith(`<!-- sentinel:error=too_big;type=code;sha=${HEAD};lines=4001;parts=11 -->`)).toBe(true);
+    expect(said().at(-1)).toMatch(/too large: 8001 changed lines need 21 parts of at most 400/);
+    expect(said().at(-1)!.endsWith(`<!-- sentinel:error=too_big;type=code;sha=${HEAD};lines=8001;parts=21 -->`)).toBe(true);
     expect(h.gitCalls.some((a) => a[0] === "diff" && !a.includes("--name-only") && !a.includes("--numstat"))).toBe(false);
     expect(h.runClaude).not.toHaveBeenCalled();
   });
@@ -420,11 +420,11 @@ describe("runJob: review in parts (S7)", () => {
   });
 
   it("posts a start marker with parts and budget before the parts run, and none when the review ends before planning", async () => {
-    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    setPatch(Array.from({ length: 21 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
     await run({ parts: 24 });
     const start = said().find((t) => t.includes("sentinel:start=1"))!;
-    expect(start.endsWith(`<!-- sentinel:start=1;type=code;sha=${HEAD};parts=11;budget=${5 + 5 * 12} -->`)).toBe(true); // code: no range checks, 4 rounds + integration
-    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    expect(start.endsWith(`<!-- sentinel:start=1;type=code;sha=${HEAD};parts=21;budget=${5 + 8 * 12} -->`)).toBe(true); // code: no range checks, 7 rounds + integration
+    setPatch(Array.from({ length: 21 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
     gh.comment.mockClear();
     await expect(run()).rejects.toBeInstanceOf(UserFacingError); // too_big: refused before planning
     expect(said().some((t) => t.includes("sentinel:start="))).toBe(false);
@@ -438,11 +438,11 @@ describe("runJob: review in parts (S7)", () => {
   });
 
   it("allows a larger change with the parts override and keeps the default without it", async () => {
-    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
-    await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 11 parts > maxParts 10
+    setPatch(Array.from({ length: 21 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 21 parts > maxParts 20
     h.runClaude.mockClear();
     await run({ parts: 24 });
-    expect(parseMarker(body())).toMatchObject({ counts: { parts: 11 } });
+    expect(parseMarker(body())).toMatchObject({ counts: { parts: 21 } });
   });
 
   it("does not split a change of 400 lines or less", async () => {
