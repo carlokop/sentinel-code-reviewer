@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   patch: PATCH1,
   gitDelayMs: 0,
   diffError: null as Error | null,
+  own: null as string[] | null, // files the PR itself changes (merge-base..head); null: same as the range
   numstat: null as string | null, // null: counted from the patch
   checkoutPull: vi.fn(async () => {}),
   runClaude: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("../src/review/checkout.js", async (orig) => {
       if (h.gitDelayMs) await new Promise((r) => setTimeout(r, h.gitDelayMs));
       if (args.includes("--is-ancestor")) return "";
       if (args.includes("merge-base")) return "0123456789abcdef\n";
+      if (args.includes("--name-only") && args.includes(`0123456789abcdef..${HEAD}`) && h.own) return h.own.join("\n") + "\n";
       if (args.includes("--name-only")) return (args.some((a) => a.startsWith(":(exclude") ) ? h.files : h.all).join("\n") + "\n";
       if (args.includes("--numstat")) return h.numstat ?? numstatOf(h.patch);
       if (args[0] === "diff") { if (h.diffError) throw h.diffError; return h.patch; }
@@ -80,7 +82,7 @@ const calls = () => h.runClaude.mock.calls as any[][]; // [opts, spec, cwd, syst
 beforeEach(() => {
   workDir = mkdtempSync(join(tmpdir(), "job-test-"));
   h.gitCalls.length = 0; h.gitHomes.length = 0; h.gits.length = 0;
-  Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null, numstat: null, patch: PATCH1 });
+  Object.assign(h, { files: ["src/a.ts"], all: ["src/a.ts"], gitDelayMs: 0, diffError: null, numstat: null, own: null, patch: PATCH1 });
   for (const m of [gh.token, gh.getPull, gh.listReviews, gh.createReview, gh.comment, gh.unreact, h.checkoutPull, h.runClaude]) m.mockClear();
   gh.getPull.mockResolvedValue({ state: "open", headSha: HEAD, baseRef: "main", title: "T", body: "B" });
   gh.listReviews.mockResolvedValue([]);
@@ -149,6 +151,37 @@ describe("runJob: a regular review", () => {
   });
 });
 
+describe("runJob: range after a passing review", () => {
+  const passed = () => gh.listReviews.mockResolvedValue([{ author: "sentinel[bot]", submittedAt: "2026-01-01T00:00:00Z", body: formatMarker({ type: "code", sha: "1111111".repeat(5), base: "2222222".repeat(5), verdict: "approved" } as any) }]);
+  const fullDiff = () => h.gitCalls.find((a) => a[0] === "diff" && !a.includes("--name-only") && !a.includes("--numstat"))!;
+
+  it("with pr-only reviews only files the PR itself changes, not what a merge of the base branch brought in", async () => {
+    passed();
+    h.all = h.files = ["docs/from-base.md", "src/a.ts"];
+    h.own = ["src/a.ts", "src/unchanged-since-review.ts"];
+    await run({ prOnly: true });
+    expect(fullDiff().slice(fullDiff().indexOf("--") + 1)).toContain(":(literal)src/a.ts");
+    expect(fullDiff().join(" ")).not.toContain("from-base");
+    expect((gh.createReview.mock.calls[0] as any[])[3].body).toContain("1 file(s) changed only through the base branch");
+  });
+
+  it("keeps the whole range when none of its files belong to the PR (never an unlimited pathspec by accident)", async () => {
+    passed();
+    h.own = ["src/other.ts"];
+    await run({ prOnly: true });
+    expect(fullDiff().some((a) => a.startsWith(":(literal)"))).toBe(false);
+    expect(fullDiff()).toContain(".");
+  });
+
+  it("without pr-only the whole range is reviewed; exclude= adds globs to this review only", async () => {
+    passed();
+    h.own = ["src/a.ts"];
+    await run({ exclude: ["docs/**/*.svg"] });
+    expect(fullDiff()).toContain(".");
+    expect(fullDiff()).toContain(":(exclude,glob)docs/**/*.svg");
+  });
+});
+
 describe("runJob: when nothing is reviewed", () => {
   it("reports a closed PR without checking out", async () => {
     gh.getPull.mockResolvedValue({ state: "closed", headSha: HEAD, baseRef: "main", title: "", body: "" });
@@ -179,10 +212,10 @@ describe("runJob: when nothing is reviewed", () => {
 
 describe("runJob: size", () => {
   it("rejects more parts than allowed before the full diff is fetched, with lines and parts in the marker", async () => {
-    h.numstat = "3000\t1001\tx\n"; // 4001 lines: 11 parts
+    h.numstat = "6000\t2001\tx\n"; // 8001 lines: 21 parts
     await expect(run()).rejects.toBeInstanceOf(UserFacingError);
-    expect(said().at(-1)).toMatch(/too large: 4001 changed lines need 11 parts of at most 400/);
-    expect(said().at(-1)!.endsWith(`<!-- sentinel:error=too_big;type=code;sha=${HEAD};lines=4001;parts=11 -->`)).toBe(true);
+    expect(said().at(-1)).toMatch(/too large: 8001 changed lines need 21 parts of at most 400/);
+    expect(said().at(-1)!.endsWith(`<!-- sentinel:error=too_big;type=code;sha=${HEAD};lines=8001;parts=21 -->`)).toBe(true);
     expect(h.gitCalls.some((a) => a[0] === "diff" && !a.includes("--name-only") && !a.includes("--numstat"))).toBe(false);
     expect(h.runClaude).not.toHaveBeenCalled();
   });
@@ -387,11 +420,11 @@ describe("runJob: review in parts (S7)", () => {
   });
 
   it("posts a start marker with parts and budget before the parts run, and none when the review ends before planning", async () => {
-    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    setPatch(Array.from({ length: 21 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
     await run({ parts: 24 });
     const start = said().find((t) => t.includes("sentinel:start=1"))!;
-    expect(start.endsWith(`<!-- sentinel:start=1;type=code;sha=${HEAD};parts=11;budget=${5 + 5 * 12} -->`)).toBe(true); // code: no range checks, 4 rounds + integration
-    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    expect(start.endsWith(`<!-- sentinel:start=1;type=code;sha=${HEAD};parts=21;budget=${5 + 8 * 12} -->`)).toBe(true); // code: no range checks, 7 rounds + integration
+    setPatch(Array.from({ length: 21 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
     gh.comment.mockClear();
     await expect(run()).rejects.toBeInstanceOf(UserFacingError); // too_big: refused before planning
     expect(said().some((t) => t.includes("sentinel:start="))).toBe(false);
@@ -405,11 +438,11 @@ describe("runJob: review in parts (S7)", () => {
   });
 
   it("allows a larger change with the parts override and keeps the default without it", async () => {
-    setPatch(Array.from({ length: 11 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
-    await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 11 parts > maxParts 10
+    setPatch(Array.from({ length: 21 }, (_, i) => [`src/f${String(i).padStart(2, "0")}.ts`, 400] as [string, number]));
+    await expect(run()).rejects.toBeInstanceOf(UserFacingError); // 21 parts > maxParts 20
     h.runClaude.mockClear();
     await run({ parts: 24 });
-    expect(parseMarker(body())).toMatchObject({ counts: { parts: 11 } });
+    expect(parseMarker(body())).toMatchObject({ counts: { parts: 21 } });
   });
 
   it("does not split a change of 400 lines or less", async () => {

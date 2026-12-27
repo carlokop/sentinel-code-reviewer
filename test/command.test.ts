@@ -45,3 +45,15 @@ describe("parseCommand", () => {
     expect(p("thanks\n@sentinel security review\n@sentinel code review")).toEqual({ kind: "command", command: { type: "security" } });
   });
 });
+
+describe("parseCommand: range options", () => {
+  const parse = (rest: string) => parseCommand(`@sentinel code review ${rest}`, "sentinel", []);
+  it("reads pr-only and repeated exclude=, keeping the case of the path", () => {
+    expect(parse("PR-only exclude=docs/**/*.svg exclude=README.md parts=2")).toMatchObject({
+      kind: "command", command: { prOnly: true, exclude: ["docs/**/*.svg", "README.md"], parts: 2 },
+    });
+  });
+  it.each(["exclude=", "exclude=:(top)x", "exclude=a b"])("refuses %s", (rest) => {
+    expect(parse(rest)).toMatchObject({ kind: "invalid" });
+  });
+});

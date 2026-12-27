@@ -10,6 +10,8 @@ export interface Job {
   modelAlias: string | null;
   effort: Effort | null;
   parts: number | null; // maxParts override of this job; null = the configured maxParts
+  prOnly: boolean; // see Command
+  exclude: string[];
   headSha: string | null; // head the job reviews; set once the job has read the PR (for the restart notice)
   commentId: number;
   commentKind: "issue" | "review";
@@ -33,7 +35,7 @@ export class JobStore {
     `);
     // Databases from before these columns lack them: add each once (existing jobs get NULL).
     const have = (this.db.pragma("table_info(jobs)") as { name: string }[]).map((c) => c.name);
-    for (const [col, type] of [["parts", "INTEGER"], ["head_sha", "TEXT"]] as const)
+    for (const [col, type] of [["parts", "INTEGER"], ["head_sha", "TEXT"], ["range_opts", "TEXT"]] as const)
       if (!have.includes(col)) this.db.exec(`ALTER TABLE jobs ADD COLUMN ${col} ${type}`);
   }
 
@@ -45,17 +47,18 @@ export class JobStore {
     this.db.prepare("DELETE FROM deliveries WHERE at < ?").run(now - olderThanMs);
   }
 
-  /** Same repo/pr/type/model/effort/parts already queued or running -> null (dedupe). */
-  enqueue(j: Omit<Job, "id" | "reactionId" | "parts" | "headSha"> & { parts?: number | null }, now = Date.now()): number | null {
+  /** Same repo/pr/type/model/effort/parts/range options already queued or running -> null (dedupe). */
+  enqueue(j: Omit<Job, "id" | "reactionId" | "parts" | "headSha" | "prOnly" | "exclude"> & { parts?: number | null; prOnly?: boolean; exclude?: string[] }, now = Date.now()): number | null {
+    const opts = j.prOnly || j.exclude?.length ? JSON.stringify({ prOnly: !!j.prOnly, exclude: j.exclude ?? [] }) : null;
     const dup = this.db.prepare(
       `SELECT id FROM jobs WHERE status IN ('queued','running') AND repo=? AND pr=? AND type=?
-         AND model_alias IS ? AND effort IS ? AND parts IS ?`,
-    ).get(j.repo, j.pr, j.type, j.modelAlias, j.effort, j.parts ?? null);
+         AND model_alias IS ? AND effort IS ? AND parts IS ? AND range_opts IS ?`,
+    ).get(j.repo, j.pr, j.type, j.modelAlias, j.effort, j.parts ?? null, opts);
     if (dup) return null;
     const r = this.db.prepare(
-      `INSERT INTO jobs (repo, pr, installation, type, model_alias, effort, parts, comment_id, comment_kind, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    ).run(j.repo, j.pr, j.installation, j.type, j.modelAlias, j.effort, j.parts ?? null, j.commentId, j.commentKind, now);
+      `INSERT INTO jobs (repo, pr, installation, type, model_alias, effort, parts, range_opts, comment_id, comment_kind, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(j.repo, j.pr, j.installation, j.type, j.modelAlias, j.effort, j.parts ?? null, opts, j.commentId, j.commentKind, now);
     return Number(r.lastInsertRowid);
   }
 
@@ -103,7 +106,9 @@ export class JobStore {
 }
 
 function toJob(r: any): Job {
+  const opts = r.range_opts ? JSON.parse(r.range_opts) : null;
   return {
+    prOnly: opts?.prOnly ?? false, exclude: opts?.exclude ?? [],
     id: r.id, repo: r.repo, pr: r.pr, installation: r.installation, type: r.type,
     modelAlias: r.model_alias, effort: r.effort, parts: r.parts ?? null, headSha: r.head_sha ?? null, commentId: r.comment_id,
     commentKind: r.comment_kind, reactionId: r.reaction_id,

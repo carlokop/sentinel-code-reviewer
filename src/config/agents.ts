@@ -28,7 +28,7 @@ const DEFAULT_LIMITS: Limits = {
   maxInlineComments: 30,
   partLines: 400,
   minPartLines: 200,
-  maxParts: 10,
+  maxParts: 20,
   partConcurrency: 3,
   partTimeoutMs: 12 * 60_000,
   rangeTimeoutMs: 10 * 60_000,

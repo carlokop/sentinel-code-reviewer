@@ -20,13 +20,13 @@ types:
 # A change above partLines changed lines is reviewed in parts of minPartLines..partLines lines (at most maxParts parts;
 # more is refused). Every block has its own time limit: setup (checkout, context), each part with its skills (also the
 # integration pass), and the range checks (secrets-detection, dependency-audit, security reviews only) together. Up to
-# partConcurrency parts are reviewed at the same time. A command may raise maxParts for one review with "parts=<n>" (1-24).
+# partConcurrency parts are reviewed at the same time. A command may raise maxParts for one review with "parts=<n>" (any whole number from 1).
 limits:
   maxDiffBytes: 1000000       # safety net per part
   maxInlineComments: 30
   partLines: 400
   minPartLines: 200
-  maxParts: 10
+  maxParts: 20
   partConcurrency: 3          # parts reviewed side by side
   partTimeoutMs: 720000       # 12 min per part (and for the integration pass)
   rangeTimeoutMs: 600000      # 10 min for secrets-detection and dependency-audit together
