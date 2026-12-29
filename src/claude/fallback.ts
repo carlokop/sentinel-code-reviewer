@@ -28,6 +28,8 @@ export function planPass(type: TypeConfig, skill: Skill | undefined, ov: Overrid
 export interface PassRun {
   output: PassOutput;
   used: ModelSpec;
+  costUsd?: number;
+  outputTokens?: number;
   fellBack?: "limit" | "refusal";
 }
 export class PassError extends Error {
@@ -43,7 +45,7 @@ export async function runWithFallback(
   const fb = plan.fallback;
   if (fb && locked.has(plan.primary.model)) return fromOutcome(await run(fb), fb, "limit");
   const first = await run(plan.primary);
-  if (first.ok) return { output: first.output, used: plan.primary };
+  if (first.ok) return { output: first.output, used: plan.primary, costUsd: first.costUsd, outputTokens: first.outputTokens };
   if (fb && (first.reason === "limit" || first.reason === "refusal")) {
     locked.add(plan.primary.model);
     return fromOutcome(await run(fb), fb, first.reason);
@@ -53,7 +55,7 @@ export async function runWithFallback(
 
 function fromOutcome(o: Outcome, used: ModelSpec, why: "limit" | "refusal"): PassRun {
   if (!o.ok) throw new PassError(`fallback failed: ${o.detail}`, o.reason);
-  return { output: o.output, used, fellBack: why };
+  return { output: o.output, used, fellBack: why, costUsd: o.costUsd, outputTokens: o.outputTokens };
 }
 
 export type { ReviewType };

@@ -24,12 +24,12 @@ Review type: SECURITY REVIEW. You look for exploitable vulnerabilities in the ch
 Do not treat every deviating pattern as a vulnerability. Take the context of the application into account and name the conditions for abuse and the existing protection.
 
 ## Per security finding
-Give the category (for example "broken access control"), the evidence and the attack scenario, the conditions for abuse, a suggested regression test, and whether it is verified (`verified`) or a potential risk (`probable` or `open`).
+Name in `**Problem:**` who can abuse it and under which conditions.
 
 Severity: Critical = `critical`, High = `high`, Medium = `medium`, Low and Informational = `low` or `info`. Every `critical` or `high` blocks, even if the status is `probable` or `open`; doubt about the impact therefore belongs in the severity.
 
 ## Attack surface changed
-A new endpoint, a new authentication flow, a new external integration or a new flow of sensitive data without a threat model in the repo, or deviating from the existing model, is a question in `questions`: a threat model is needed or must be updated. Do not create it yourself.
+A new endpoint, a new authentication flow, a new external integration or a new flow of sensitive data without a threat model in the repo, or deviating from the existing model, is one finding (at most `medium`): a threat model is needed or must be updated. Do not create it yourself.
 
 ## Scope
 A security review looks at the change in the range of this review.

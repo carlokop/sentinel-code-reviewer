@@ -89,22 +89,20 @@ describe("verdict", () => {
   });
   it("keeps the highest severity when passes report the same finding", () => {
     const r = mergePasses([
-      { summary: "", findings: [f("low", { title: "Hardcoded key" })], questions: [], limitations: [] },
-      { summary: "", findings: [f("high", { title: "hardcoded key" })], questions: [], limitations: [] },
+      { summary: "", findings: [f("low", { title: "Hardcoded key" })] },
+      { summary: "", findings: [f("high", { title: "hardcoded key" })] },
     ]);
     expect(r.findings.map((x) => x.severity)).toEqual(["high"]);
     expect(r.verdict).toBe("changes");
   });
   it("merges passes, dedupes and orders by severity", () => {
     const r = mergePasses([
-      { summary: "A", findings: [f("low", { title: "x" }), f("critical", { title: "y" })], questions: ["q1"], limitations: ["no scanner"] },
-      { summary: "B", findings: [f("low", { title: "X" })], questions: ["q1", "q2"], limitations: ["no scanner"] },
+      { summary: "A", findings: [f("low", { title: "x" }), f("critical", { title: "y" })] },
+      { summary: "B", findings: [f("low", { title: "X" })] },
     ]);
     expect(r.findings.map((x) => x.severity)).toEqual(["critical", "low"]);
     expect(r.verdict).toBe("changes");
     expect(r.summary).toBe("A\n\nB");
-    expect(r.questions).toEqual(["q1", "q2"]);
-    expect(r.limitations).toEqual(["no scanner"]);
   });
 });
 

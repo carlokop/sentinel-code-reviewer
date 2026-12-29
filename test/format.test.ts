@@ -30,9 +30,9 @@ describe("buildReview", () => {
     expect(r.comments[0]).toMatchObject({ path: "src/a.ts", line: 2, side: "RIGHT" });
     expect(r.body).toMatch(/ELSEWHERE/);
   });
-  it("writes the counts of all findings, the questions and the number of parts in the marker", () => {
-    const r = buildReview({ ...base, findings: [f({}), f({ severity: "low", title: "l1" }), f({ severity: "low", title: "l2", line: 77 })], questions: ["q"], parts: 3 });
-    expect(parseMarker(r.body)).toMatchObject({ verdict: "changes", counts: { critical: 0, high: 1, medium: 0, low: 2, info: 0, questions: 1, gaps: 0, parts: 3 } });
+  it("writes the counts of all findings and the number of parts in the marker", () => {
+    const r = buildReview({ ...base, findings: [f({}), f({ severity: "low", title: "l1" }), f({ severity: "low", title: "l2", line: 77 })], parts: 3 });
+    expect(parseMarker(r.body)).toMatchObject({ verdict: "changes", counts: { critical: 0, high: 1, medium: 0, low: 2, info: 0, questions: 0, gaps: 0, parts: 3 } });
   });
   it("uses parts=1 without parts and can carry the incomplete verdict", () => {
     const r = buildReview({ ...base, findings: [], verdict: "incomplete" });
@@ -55,9 +55,8 @@ describe("buildReview", () => {
     expect(parseMarker(r.body)).toMatchObject({ type: "code", verdict: "approved", sha: base.head });
     expect(r.body).toMatch(/fallback/);
   });
-  it("shows open questions and limitations", () => {
-    const r = buildReview({ ...base, findings: [], questions: ["Should the design be included?"], limitations: ["no advisory lookup"] });
-    expect(r.body).toMatch(/Open questions[\s\S]*Should the design be included/);
+  it("shows what the service could not check", () => {
+    const r = buildReview({ ...base, findings: [], limitations: ["no advisory lookup"] });
     expect(r.body).toMatch(/Not or only partly checked[\s\S]*no advisory lookup/);
   });
   it("neutralises mentions and forged markers from model output", () => {
@@ -74,7 +73,6 @@ describe("marker forgery", () => {
     summary: (x) => ({ summary: x }),
     notes: (x) => ({ notes: [x] }),
     excluded: (x) => ({ excluded: [`${x}.min.js`] }),
-    questions: (x) => ({ questions: [x] }),
     limitations: (x) => ({ limitations: [x] }),
     "finding.title": (x) => ({ findings: [f({ title: x, line: 99 })] }),
     "finding.body": (x) => ({ findings: [f({ body: x, line: 99 })] }),

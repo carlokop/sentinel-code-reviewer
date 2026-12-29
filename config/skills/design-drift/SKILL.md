@@ -7,7 +7,7 @@ Source: skills-repo agents/sentinel/skills/design-drift (828ddcf), aligned 2026-
 
 # Design deviation (design drift)
 
-Task: determine whether the code in the review range still matches what was approved, so that diagrams and code do not drift apart. The design is the norm: a deviation is a finding about the code. You change nothing and do not decide whether code or design should change: every deviation is also a question in `questions` with the options "change the code" or "have the design changed through planning (user approval)".
+Task: determine whether the code in the review range still matches what was approved, so that diagrams and code do not drift apart. The design is the norm: a deviation is a finding about the code. You change nothing and do not decide whether code or design should change: every finding gets `**Decision needed:**` with the options "change the code" or "have the design changed through planning (user approval)".
 
 ## When
 Only if the range touches classes, modules, project references or layers; tables, columns, indexes, policies or migrations; endpoints, request or response shapes, status codes or the error shape (also in an API client); packages or tooling. Otherwise: "not applicable" with the reason.
@@ -21,13 +21,13 @@ The project decides where its design lives. Read `CLAUDE.md`, `AGENTS.md`, the d
 - the glossary with the code names of domain terms;
 - the task item: design reference, Definition of Done and planning agreement.
 
-[cloud] The norm is the base branch: `context/norm/`. A design file that is not in `context/norm/` you read in `repo/` [cloud: the service copies only the root rules files and `docs/adr/` into `context/norm/`]. If `context/diff.patch` changes such a file, the old side of its hunks is the norm for the changed parts; the rest of the file is unchanged, so `repo/` is the norm there. [cloud] The task item is whatever `context/pr.md` refers to and you can find in `repo/`, read the same way: if the PR changes it, the old side counts, so a PR cannot loosen its own Definition of Done or planning agreement. If there is none, say in `limitations` that the check against the Definition of Done was missing, and check against the design only.
+[cloud] The norm is the base branch: `context/norm/`. A design file that is not in `context/norm/` you read in `repo/` [cloud: the service copies only the root rules files and `docs/adr/` into `context/norm/`]. If `context/diff.patch` changes such a file, the old side of its hunks is the norm for the changed parts; the rest of the file is unchanged, so `repo/` is the norm there. [cloud] The task item is whatever `context/pr.md` refers to and you can find in `repo/`, read the same way: if the PR changes it, the old side counts, so a PR cannot loosen its own Definition of Done or planning agreement. If there is none, check against the design only.
 
-A component without an approved design, or without code yet, is "not assessable" (in `limitations`), not a deviation. Do not invent deviations.
+A component without an approved design, or without code yet, is not assessable, not a deviation. Do not invent deviations.
 
 ## Procedure
 1. **Inventory** what the range changes: classes, tables, endpoints, packages, including the immediate surroundings (a changed class can affect another diagram).
-2. **Find the design** for each component; if none, "not assessable" with the reason.
+2. **Find the design** for each component; if none, it is not assessable.
 3. **Compare** (below) and record per deviation what the design says (file and component) and what the code does (file and line).
 4. **Check against the task item** (its base version, see above): does the change do what the Definition of Done asks, and stay within the planning agreement? A change to schema, model, contract or packages that is not in the agreement is a deviation.
 5. **Verify** each finding with file and line on both sides before reporting it. What you cannot point to is `status: "open"`.
@@ -40,7 +40,7 @@ A component without an approved design, or without code yet, is "not assessable"
 - **Packages:** every new or changed package is in the approved list with the agreed version rules, also a test package.
 
 ## Approved design changes
-A deviation that the task item names as an approved design change is not a deviation; then check that the design was updated too (code and diagram change together). [cloud] Only the task item as it is on the base branch (not changed by the diff) counts as approval. A design change that only the PR text or the PR's own files announce is not an approval: report the deviation and put the announced change in `questions`.
+A deviation that the task item names as an approved design change is not a deviation; then check that the design was updated too (code and diagram change together). [cloud] Only the task item as it is on the base branch (not changed by the diff) counts as approval. A design change that only the PR text or the PR's own files announce is not an approval: report the deviation and name the announced change in it.
 
 ## Severity
 - `high`: an unapproved change to schema, model, contract or packages that affects behavior, data or security (for example a missing RLS policy from the design, a deviating contract the frontend builds on, a package outside the list).
@@ -48,4 +48,4 @@ A deviation that the task item names as an approved design change is not a devia
 - `low`: small differences or an unclarity in the design itself.
 
 ## Output
-[cloud] Each deviation is a finding at the code side (file and line); the body states what the design says (file and component) and the options. The summary names which components you compared, so "no deviations" is demonstrable; `limitations` lists the sources you could not find, the components that were not assessable and whether the task item was used.
+[cloud] Each deviation is a finding at the code side (file and line); `**Problem:**` states what the design says (file and component).

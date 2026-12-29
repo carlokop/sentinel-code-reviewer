@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TRUNCATION_MARK } from "../src/review/context.js";
 import { serviceLimitations } from "../src/review/limitations.js";
 
-const none = { excluded: [], texts: { "commits.patch": "ok", "dependencies.patch": "ok" }, skippedSkills: [] as string[] };
+const none = { excluded: [], texts: { "commits.patch": "ok", "dependencies.patch": "ok" } };
 
 describe("serviceLimitations", () => {
   it("is empty when nothing was cut or skipped", () => {
@@ -19,10 +19,5 @@ describe("serviceLimitations", () => {
     const l = serviceLimitations({ ...none, excluded: ["package-lock.json", "dist/app.js", "x.min.js"] });
     expect(l).toHaveLength(1);
     expect(l[0]).toMatch(/2 file/);
-  });
-  it("reports skills that did not run because no changed file matched their paths", () => {
-    const l = serviceLimitations({ ...none, skippedSkills: ["dependency-audit", "rls-isolation-reviewer"] });
-    expect(l).toHaveLength(1);
-    expect(l[0]).toMatch(/dependency-audit, rls-isolation-reviewer/);
   });
 });

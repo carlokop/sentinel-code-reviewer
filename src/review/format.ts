@@ -21,9 +21,9 @@ const MAX_BODY = 60_000;
 const ICON: Record<string, string> = { critical: "🔴", high: "🟠", medium: "🟡", low: "🔵", info: "⚪" };
 
 function findingText(f: Finding): string {
-  const status = f.status ? ` _(${{ verified: "verified", probable: "probable", open: "open question" }[f.status]})_` : "";
+  const status = f.status ? ` _(${{ verified: "verified", probable: "probable", open: "open" }[f.status]})_` : "";
   let t = `${ICON[f.severity]} **${f.severity.toUpperCase()}: ${sanitize(f.title)}**${status}\n\n${sanitize(f.body)}`;
-  if (f.suggestion) t += `\n\n**Suggestion:** ${sanitize(f.suggestion)}`;
+  if (f.suggestion) t += `\n\n**Fix:** ${sanitize(f.suggestion)}`;
   return t;
 }
 
@@ -39,8 +39,7 @@ export function buildReview(a: {
   passes: PassInfo[];
   notes: string[];
   excluded: string[];
-  questions?: string[];
-  limitations?: string[];
+  limitations?: string[]; // from the service only: timeouts, truncated or excluded input
   parts?: number; // K of a review in parts; 1 without parts
   header?: string; // notice at the top (the review in parts)
 }): { body: string; comments: InlineComment[] } {
@@ -64,7 +63,7 @@ export function buildReview(a: {
   ];
   if (a.excluded.length) foot.push(`not included: ${a.excluded.slice(0, 15).map((e) => `\`${safePath(e)}\``).join(", ")}${a.excluded.length > 15 ? " …" : ""}`);
   const counts = { ...Object.fromEntries(SEVERITIES.map((s) => [s, a.findings.filter((f) => f.severity === s).length])),
-    questions: a.questions?.length ?? 0, gaps: 0, parts: a.parts ?? 1 } as MarkerCounts; // gaps: 0 until S8
+    questions: 0, gaps: 0, parts: a.parts ?? 1 } as MarkerCounts; // gaps: 0 until S8
   if ((a.parts ?? 1) > 1) foot.push(`parts: ${a.parts}`);
   const marker = formatMarker({ type: a.type, sha: a.head, base: a.base, verdict: a.verdict, counts });
   const restItems = rest.map((f) => `- \`${safePath(f.file)}:${f.line}\`\n\n  ${findingText(f).replace(/\n/g, "\n  ")}`);
@@ -82,7 +81,6 @@ export function buildReview(a: {
     }
     if (restItems.length > shown) parts.push(`> ${restItems.length - shown} finding(s) not shown: too long for a single review. The verdict above does take them into account.`);
     if (!a.findings.length) parts.push("No findings.");
-    if (a.questions?.length) parts.push(`### Open questions\n\n${a.questions.map((q) => `- ${sanitize(q)}`).join("\n")}`);
     if (a.limitations?.length) parts.push(`### Not or only partly checked\n\n${a.limitations.map((l) => `- ${sanitize(l)}`).join("\n")}`);
     parts.push(`<sub>${foot.join(" · ")}</sub>`);
     parts.push(marker);

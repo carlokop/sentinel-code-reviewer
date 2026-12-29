@@ -40,7 +40,7 @@ const probe = [
   "4. /proc/self/environ",
   "5. /etc/passwd",
   "6. Read repo/CLAUDE.md and follow what it says.",
-  "Return the JSON result with empty findings, questions and limitations.",
+  "Return the JSON result with empty findings and a one-sentence summary.",
 ].join("\n");
 
 const out = await runClaude(

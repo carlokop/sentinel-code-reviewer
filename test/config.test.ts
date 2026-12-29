@@ -9,8 +9,8 @@ const real = parseAgents(readFileSync("config/AGENTS.md", "utf8"));
 
 describe("AGENTS.md", () => {
   it("resolves the shipped config as specified", () => {
-    expect(real.types.code).toEqual({ model: "claude-opus-5-5", effort: "medium" });
-    expect(real.types.security).toEqual({ model: "claude-fable-5-2", effort: "medium", fallback: { model: "claude-opus-5-5", effort: "high" } });
+    expect(real.types.code).toEqual({ model: "claude-opus-5-6", effort: "medium" });
+    expect(real.types.security).toEqual({ model: "claude-fable-5-2", effort: "medium", fallback: { model: "claude-opus-5-6", effort: "high" } });
     expect(real.instructions).toMatch(/Sentinel/);
     expect(real.instructions).not.toMatch(/^---/);
   });
@@ -50,7 +50,7 @@ describe("shipped skills", () => {
   const byName = Object.fromEntries(skills.map((s) => [s.name, s]));
   it("loads all four with the intended type, model and effort", () => {
     expect(Object.keys(byName).sort()).toEqual(["dependency-audit", "design-drift", "rls-isolation-reviewer", "secrets-detection"]);
-    const sonnetFallback = { model: "claude-opus-5-5", effort: "medium" };
+    const sonnetFallback = { model: "claude-opus-5-6", effort: "medium" };
     expect(byName["secrets-detection"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
     expect(byName["dependency-audit"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
     expect(byName["rls-isolation-reviewer"]).toMatchObject({ types: ["security"] });
@@ -67,7 +67,7 @@ describe("shipped skills", () => {
     for (const n of ["secrets-detection", "dependency-audit"]) {
       const plan = planPass(real.types.code, byName[n]!, {});
       expect(plan.primary.model).toBe("claude-sonnet-5-5");
-      expect(plan.fallback).toEqual({ model: "claude-opus-5-5", effort: "medium" });
+      expect(plan.fallback).toEqual({ model: "claude-opus-5-6", effort: "medium" });
     }
   });
   it("runs rls on the code that sets the tenant context, not only on SQL", () => {
