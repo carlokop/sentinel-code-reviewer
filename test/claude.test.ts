@@ -4,7 +4,7 @@ import { PassError, planPass, runWithFallback } from "../src/claude/fallback.js"
 
 const good = { is_error: false, structured_output: { summary: "ok", findings: [{ file: "a", line: 2, severity: "low", title: "t", body: "b" }] }, total_cost_usd: 0.1 };
 const type = { model: "fable", effort: "medium" as const, fallback: { model: "opus", effort: "high" as const } };
-const okOut = { ok: true as const, output: { summary: "s", findings: [], questions: [], limitations: [] } };
+const okOut = { ok: true as const, output: { summary: "s", findings: [] } };
 
 describe("classifyResult", () => {
   it("accepts structured output", () => expect(classifyResult(good)).toMatchObject({ ok: true }));
@@ -24,24 +24,21 @@ describe("classifyResult", () => {
     expect(r.detail).toMatch(/max_tokens/);
   });
   it("makes finding paths relative to the repo root", () => {
-    const r: any = classifyResult({ is_error: false, structured_output: { summary: "s", findings: [{ file: "repo/src/a.ts", line: 1, severity: "low", title: "t", body: "b" }], questions: [], limitations: [] } });
+    const r: any = classifyResult({ is_error: false, structured_output: { summary: "s", findings: [{ file: "repo/src/a.ts", line: 1, severity: "low", title: "t", body: "b" }] } });
     expect(r.output.findings[0].file).toBe("src/a.ts");
   });
   it("caps the number and the size of findings and texts", () => {
     const many = Array.from({ length: 80 }, (_, i) => ({ file: "a", line: i + 1, severity: "low", title: "t".repeat(1000), body: "b".repeat(20_000), suggestion: "s".repeat(20_000) }));
-    const r: any = classifyResult({ is_error: false, structured_output: { summary: "x".repeat(50_000), findings: many, questions: ["q".repeat(5000)], limitations: [] } });
+    const r: any = classifyResult({ is_error: false, structured_output: { summary: "x".repeat(50_000), findings: many, } });
     expect(r.output.findings.length).toBeLessThanOrEqual(50);
     expect(r.output.findings[0].title.length).toBeLessThanOrEqual(300);
     expect(r.output.findings[0].body.length).toBeLessThanOrEqual(4000);
     expect(r.output.findings[0].suggestion.length).toBeLessThanOrEqual(2000);
     expect(r.output.summary.length).toBeLessThanOrEqual(4000);
-    expect(r.output.questions[0].length).toBeLessThanOrEqual(1000);
   });
-  it("carries questions, limitations and status; defaults them when absent", () => {
-    const r: any = classifyResult({ is_error: false, structured_output: { summary: "s", findings: [{ file: "a", line: 1, severity: "low", title: "t", body: "b", status: "open" }], questions: ["q"], limitations: ["l"] } });
-    expect(r.output).toMatchObject({ questions: ["q"], limitations: ["l"], findings: [{ status: "open" }] });
-    expect((classifyResult(good) as any).output).toMatchObject({ questions: [], limitations: [] });
-    expect(classifyResult({ is_error: false, structured_output: { summary: "s", findings: [], questions: [1] } })).toMatchObject({ ok: false });
+  it("carries status and the usage figures", () => {
+    const r: any = classifyResult({ is_error: false, total_cost_usd: 0.5, usage: { output_tokens: 42 }, structured_output: { summary: "s", findings: [{ file: "a", line: 1, severity: "low", title: "t", body: "b", status: "open" }] } });
+    expect(r).toMatchObject({ costUsd: 0.5, outputTokens: 42, output: { findings: [{ status: "open" }] } });
   });
   it("rejects malformed output", () => {
     expect(classifyResult({ is_error: false, structured_output: { summary: "x" } })).toMatchObject({ ok: false, reason: "other" });

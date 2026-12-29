@@ -21,8 +21,7 @@ export type Verdict = "approved" | "changes" | "incomplete";
 export interface PassOutput {
   summary: string;
   findings: Finding[];
-  questions: string[]; // design/spec questions for the human
-  limitations: string[]; // checks that could not be performed
+  note?: string; // added by the service, never by the model
 }
 
 export interface ModelSpec {

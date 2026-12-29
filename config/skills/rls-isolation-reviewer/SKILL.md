@@ -26,7 +26,7 @@ Task: determine whether the change leaves the separation between tenants intact:
 Only if the range touches a migration or schema (tables, policies, roles, grants, views, functions); a repository, query, `DbContext`, query filter or connection and transaction handling; a use case, handler or controller that reads or writes tenant data; a job, webhook, import, export or other code without a user session; tenant context, actor, authorization, or the creation and removal of tenants. Otherwise, or if the project is not multi-tenant: "not applicable" with the reason.
 
 ## First the project's norm
-The norm comes from the project, not from this skill: `CLAUDE.md`, `AGENTS.md`, the rules on architecture, database and authorization (for example `.claude/rules/`), the approved database design and the ADRs or design notes on data access and RLS. [cloud] The base-branch versions are the norm. `context/norm/` holds only the root rules files and `docs/adr/`; read the other rules and the database design in `repo/`. If `context/diff.patch` changes such a file, the old side of its hunks is the norm for the changed parts and `repo/` for the rest. If the rules or the database design are missing, say so in `limitations`. Look for the tenant column, the session variable or function for the tenant context, the database roles and the pattern for isolation tests. If nothing is recorded, use the checks below as the default and say the norm was missing. If the code deviates from an approved design, put that in `questions`; do not decide it yourself.
+The norm comes from the project, not from this skill: `CLAUDE.md`, `AGENTS.md`, the rules on architecture, database and authorization (for example `.claude/rules/`), the approved database design and the ADRs or design notes on data access and RLS. [cloud] The base-branch versions are the norm. `context/norm/` holds only the root rules files and `docs/adr/`; read the other rules and the database design in `repo/`. If `context/diff.patch` changes such a file, the old side of its hunks is the norm for the changed parts and `repo/` for the rest.  Look for the tenant column, the session variable or function for the tenant context, the database roles and the pattern for isolation tests. If nothing is recorded, use the checks below as the default. If the code deviates from an approved design, report it with `**Decision needed:**`; do not decide it yourself.
 
 ## Procedure
 1. **Inventory** the changed tables, queries, use cases and jobs: tenant data, global data (deliberately without tenant) or join table?
@@ -72,7 +72,7 @@ The norm comes from the project, not from this skill: `CLAUDE.md`, `AGENTS.md`, 
 - A database-level test shows that RLS works without the application filter, and that missing tenant context returns no rows.
 - The test runs against a real Postgres if the project requires it (an in-memory database has no RLS). A test that cannot reach RLS does not count as coverage: report that.
 - A test that was weakened, skipped or deleted to get green is a finding.
-- [cloud] You cannot run tests: judge them by reading only, and say in `limitations` that the isolation tests were read, not run.
+- [cloud] You cannot run tests: judge them by reading only.
 
 ## Rules
 - Do not invent leaks: report only what you can point to with file, line, path and trigger.
@@ -89,4 +89,3 @@ Severity follows the actual scope and the existing protection (the second layer)
 ## Per finding
 File and line, table or use case; which layer fails (policy, role, context, filter, authorization, test) and which still protects; the path and trigger (which actor of which tenant reaches what); severity and status (`verified`, `probable`, `open`); recommended measure.
 
-The summary names which tables, queries and jobs you assessed and which checks (A-F) you ran or skipped.

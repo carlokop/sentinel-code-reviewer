@@ -10,8 +10,8 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM ${NODE_IMAGE}
-# The spike (docs/spike.md) was done with 2.1.345; pin and bump deliberately.
-ARG CLAUDE_CODE_VERSION=2.1.345
+# The spike (docs/spike.md) was done with 2.1.345; pin and bump deliberately (2.1.358: first tested with the 5.6 models).
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \

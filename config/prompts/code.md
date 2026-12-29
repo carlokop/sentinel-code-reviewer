@@ -7,8 +7,8 @@ Does the code follow the repo's documented rules (the rules from "Capture contex
 Does the code do what was asked?
 - Check against the PR description (`context/pr.md`) and against requirements, acceptance criteria, business rules, implementation plan and design, insofar as the repo has them.
 - An unplanned breaking change (public API, contract, database schema, events, config, defaults) is at least `high`.
-- A design deviation is not an ordinary finding: put it in `questions`, with the deviation, why the code differs and the options (change the code or the design). Do not decide that yourself.
-- A missing or unclear acceptance criterion is a question in `questions`. Do not guess the intent.
+- A design deviation is a finding with `**Decision needed:**` (change the code or the design). Do not decide that yourself.
+- A missing or unclear acceptance criterion that affects the change is a finding with `**Decision needed:**`. Do not guess the intent.
 
 ## Checks along the changed paths
 - **Functional correctness:** requirements, edge cases, null or invalid input, error paths, retries.
@@ -17,11 +17,11 @@ Does the code do what was asked?
 - **Architecture:** layering, dependency direction, bypassed domain rules, thin controllers with logic in services.
 - **Data integrity and concurrency:** transactions, races, uniqueness, idempotency, migrations.
 - **Error handling and observability:** no false successes, bounded retries, no sensitive logging.
-- **Tests:** would they fail if the defect were present? Report missing tests only if it matters. You cannot run them; say so in `limitations`.
+- **Tests:** would they fail if the defect were present? Report missing tests only if it matters.
 - **Performance:** N+1, unbounded loading, blocking calls, leaks.
 - **Maintainability:** only if it is substantive.
 
 Distinguish errors that the change introduces from errors that already existed (see "Scope and evidence"). Report only credible, substantive problems.
 
 ## What you do not do yourself
-Secrets in the commits, dependencies and design deviations are checked by separate passes where they apply; tenant isolation (RLS) only in a security review. Do not repeat their work; do report a clear case that you happen to come across. If the change touches classes, module boundaries, tables, endpoints or packages and there is a design in the repo, then a deviation from it is a question in `questions`.
+Secrets in the commits, dependencies and design deviations are checked by separate passes where they apply; tenant isolation (RLS) only in a security review. Do not repeat their work; do report a clear case that you happen to come across. If the change touches classes, module boundaries, tables, endpoints or packages and there is a design in the repo, then a deviation from it is a finding.

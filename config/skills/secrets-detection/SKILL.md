@@ -2,9 +2,9 @@
 name: secrets-detection
 description: Finds exposed credentials and sensitive files in the review range, including intermediate commits.
 types: [code, security]
-model: sonnet_55
+model: sonnet_56
 effort: medium
-fallback: { model: opus_55, effort: medium }
+fallback: { model: opus_56, effort: medium }
 ---
 Source: skills-repo agents/sentinel/skills/secrets-detectie (f3e5a5b), aligned 2026-12-15. Lines marked [cloud] differ from the source because of this service.
 
@@ -23,9 +23,9 @@ Task: find credentials and secrets that were committed or exposed in the review 
 ## Procedure
 1. **Range.** Take base and head from `context/meta.json`; list commits and files from `context/commits.txt` and `context/files.txt`.
 2. **Scan the diff and every single commit** (`context/commits.patch`, `context/diff.patch`), not only the final state. A secret in an intermediate commit that was later removed stays in the history.
-3. **Search.** [cloud] You have no scanner (gitleaks, trufflehog); say so in `limitations`. Use Grep for known formats and suspicious names: `password`, `secret`, `token`, `api_key`, `apikey`, `private_key`, `BEGIN .* PRIVATE KEY`, `Authorization`, `AKIA`, `ghp_`, `sk-`, `://user:pass@`.
+3. **Search.** [cloud] You have no scanner (gitleaks, trufflehog). Use Grep for known formats and suspicious names: `password`, `secret`, `token`, `api_key`, `apikey`, `private_key`, `BEGIN .* PRIVATE KEY`, `Authorization`, `AKIA`, `ghp_`, `sk-`, `://user:pass@`.
 4. **Real or example.** Placeholders, documentation, test values and `example` values are not secrets. A real one has a valid format, a fitting length, a non-trivial value and a telling environment (production config, CI workflow, connection string with a host). If in doubt: `status: "open"`, and say what is needed to establish it.
-5. **Scope and exposure** per confirmed find: type and service; whether the repo or PR is public; how long it was visible (which commit, branch, fork); whether it also appears in logs, releases or artifacts. [cloud] You only see the repo and the context files: what you cannot see (public or not, releases, artifacts, forks) you name as unknown.
+5. **Scope and exposure** per confirmed find: type and service; whether the repo or PR is public; how long it was visible (which commit, branch, fork); whether it also appears in logs, releases or artifacts. [cloud] You only see the repo and the context files: what you cannot see (public or not, releases, artifacts, forks) you name in the finding as unknown.
 6. **Measures:** revoke and rotate, remove from the code, clean the history where needed, prevention.
 
 ## Rules
@@ -33,7 +33,6 @@ Task: find credentials and secrets that were committed or exposed in the review 
 - **Never** log in or make a call with a found credential, not even to test whether it is still valid.
 - Removing a secret in a later commit does not end the exposure: it stays in the Git history, forks and clones. A secret committed once is leaked.
 - Report only what you can point to with file and commit. Do not invent finds.
-- [cloud] Without full history (for example a truncated `context/commits.patch`) the scan is partial: say so in `limitations`.
 
 ## Severity
 - `critical`: a confirmed, broadly usable credential (production or cloud keys with broad rights) in a publicly visible repo or PR. [cloud] You cannot check whether it is still valid: treat it as valid.
@@ -48,6 +47,5 @@ Severity follows the actual scope and exposure, not just the type of secret. A s
 - Type of secret and service, redacted.
 - Severity with substantiation; status `verified`, `probable` or `open`.
 - Visibility: only in an intermediate commit, in the final state, in a fork; caused by the change or already existed.
-- Measure: rotation by the owner of the credential (name the owner if the repo shows it; otherwise ask in `questions`), removal from the code, history cleanup where needed, fitting prevention.
+- Measure: rotation by the owner of the credential (name the owner if the repo shows it; otherwise put it under `**Decision needed:**`), removal from the code, history cleanup where needed, fitting prevention.
 
-In `limitations`: the method used (no scanner, Grep patterns), and which commits and files you did not scan, with the reason.

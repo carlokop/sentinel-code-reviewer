@@ -1,7 +1,7 @@
 import { SEVERITIES, type Finding, type PassOutput } from "../types.js";
 
 export type Outcome =
-  | { ok: true; output: PassOutput; costUsd?: number }
+  | { ok: true; output: PassOutput; costUsd?: number; outputTokens?: number }
   | { ok: false; reason: "limit" | "refusal" | "other"; detail: string };
 
 export const OUTPUT_SCHEMA = {
@@ -25,10 +25,8 @@ export const OUTPUT_SCHEMA = {
         required: ["file", "line", "severity", "title", "body"],
       },
     },
-    questions: { type: "array", items: { type: "string" } },
-    limitations: { type: "array", items: { type: "string" } },
   },
-  required: ["summary", "findings", "questions", "limitations"],
+  required: ["summary", "findings"],
 } as const;
 
 /**
@@ -51,7 +49,8 @@ export function classifyResult(j: any): Outcome {
   }
   const out = validateOutput(j.structured_output);
   if (!out) return { ok: false, reason: "other", detail: `invalid or missing structured_output (${failureDetail(j)})` };
-  return { ok: true, output: out, costUsd: typeof j.total_cost_usd === "number" ? j.total_cost_usd : undefined };
+  const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+  return { ok: true, output: out, costUsd: num(j.total_cost_usd), outputTokens: num(j.usage?.output_tokens) };
 }
 
 /** Diagnostic fields only (never PR content), so an unknown failure can be recognised and the detection tuned. */
@@ -78,13 +77,10 @@ export function validateOutput(o: any): PassOutput | null {
       ...(["verified", "probable", "open"].includes(f.status) ? { status: f.status } : {}),
     });
   }
-  const strings = (v: any): string[] | null =>
-    v === undefined ? [] : Array.isArray(v) && v.every((x) => typeof x === "string") ? v.slice(0, 20).map((x: string) => clip(x, 1000)) : null;
-  const questions = strings(o.questions), limitations = strings(o.limitations);
-  if (!questions || !limitations) return null;
+  let note: string | undefined;
   if (findings.length > MAX_FINDINGS) {
-    limitations.push(`The model returned ${findings.length} findings; only the first ${MAX_FINDINGS} were kept.`);
+    note = `The model returned ${findings.length} findings; only the first ${MAX_FINDINGS} were kept.`;
     findings.length = MAX_FINDINGS;
   }
-  return { summary: clip(o.summary, 4000), findings, questions, limitations };
+  return { summary: clip(o.summary, 4000), findings, ...(note ? { note } : {}) };
 }

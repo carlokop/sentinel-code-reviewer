@@ -56,7 +56,7 @@ const agents = loadAgents("config/AGENTS.md");
 const skills = loadSkills("config/skills", agents);
 const prompts = { code: "CODE-PROMPT", security: "SECURITY-PROMPT" };
 const HEAD = "abcdef0123".repeat(4);
-const okOut = { ok: true as const, output: { summary: "s", findings: [], questions: [], limitations: [] } };
+const okOut = { ok: true as const, output: { summary: "s", findings: [] } };
 
 let workDir: string;
 const gh = {
@@ -124,17 +124,16 @@ describe("runJob: a regular review", () => {
     expect(skillSystem).toContain("UNTRUSTED input");
   });
 
-  it("reports a skill that did not run because no file matches its paths, and does run it when a manifest changes", async () => {
+  it("runs a path-bound skill only when a manifest changes, without a note in the review", async () => {
     const dep = skills.find((s) => s.name === "dependency-audit")!;
     const depCalls = () => calls().filter((c) => (c[3] as string).includes(dep.body.slice(0, 80))).length;
     await run({ type: "security" });
-    expect((gh.createReview.mock.calls[0] as any[])[3].body).toMatch(/Not run[^\n]*dependency-audit/);
+    expect((gh.createReview.mock.calls[0] as any[])[3].body).not.toMatch(/Not run|partly checked/);
     expect(depCalls()).toBe(0);
     gh.createReview.mockClear(); h.runClaude.mockClear();
     h.files = h.all = ["src/a.ts", "package.json"];
     await run({ type: "security" });
     expect(depCalls()).toBe(1);
-    expect((gh.createReview.mock.calls[0] as any[])[3].body).not.toMatch(/Not run[^\n]*dependency-audit/);
   });
 
   it("a limit on a skill pass does not block the rest: the fallback lock applies per job", async () => {
@@ -308,7 +307,7 @@ describe("runJob: review in parts (S7)", () => {
       const c = join(cwd, "context");
       const rd = (f: string) => { try { return readFileSync(join(c, f), "utf8"); } catch { return ""; } };
       seenCtx.push({ call: seenCtx.length, diff: rd("diff.patch"), files: rd("files.txt"), meta: JSON.parse(rd("meta.json")), parts: rd("parts.json") ? JSON.parse(rd("parts.json")) : undefined });
-      return { ok: true, output: { summary: `S${seenCtx.length}`, findings: [], questions: [], limitations: [] } };
+      return { ok: true, output: { summary: `S${seenCtx.length}`, findings: [] } };
     });
   });
   const body = () => (gh.createReview.mock.calls[0] as any[])[3].body as string;
@@ -356,7 +355,7 @@ describe("runJob: review in parts (S7)", () => {
       await new Promise((r) => setTimeout(r, 20));
       running--;
       const f = /\+\+\+ b\/(\S+)/.exec(diff)?.[1] ?? "whole";
-      return { ok: true, output: { summary: f, findings: [], questions: [], limitations: [] } };
+      return { ok: true, output: { summary: f, findings: [] } };
     });
     await run({}, { agents: { ...agents, limits: { ...agents.limits, partConcurrency: 2 } } });
     expect(peak).toBe(2);
@@ -376,7 +375,8 @@ describe("runJob: review in parts (S7)", () => {
     setPatch(three());
     await run();
     expect(body().indexOf("900 lines in 3 files")).toBeGreaterThan(0);
-    expect(body().indexOf("was reviewed in 3 parts")).toBeLessThan(body().indexOf("S1"));
+    expect(body().indexOf("was reviewed in 3 parts")).toBeLessThan(body().indexOf(`S${calls().length}`));
+    expect(body()).not.toContain("S1\n"); // only the summary of the integration pass is shown
     expect(body()).toMatch(/<sub>[^\n]*parts: 3/);
     expect(parseMarker(body())).toMatchObject({ verdict: "approved", counts: { parts: 3 } });
   });
