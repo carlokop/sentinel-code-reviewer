@@ -27,14 +27,14 @@ Self-hosted GitHub App that reviews pull requests with Claude Code (headless, vi
 
 - `AGENTS.md`: YAML frontmatter (model aliases, model/effort/fallback per type, limits: `maxDiffBytes` per part, `maxInlineComments`, `partLines`, `minPartLines`, `maxParts`, `partConcurrency`, `partTimeoutMs`, `rangeTimeoutMs`, `setupTimeoutMs`, `excludeGlobs`; `maxParts` has no maximum and there is no startup check on the job length: every review posts a start marker with its parts and expected duration, which the caller waits for; `maxFiles` and `jobTimeoutMs` no longer exist and are refused at startup) + general instructions for the agent.
 - `prompts/code.md`, `prompts/security.md`: prompt templates per type.
-- `skills/<name>/SKILL.md`: each skill is its own *pass* (its own `claude -p` run) on top of the **base pass**, which always runs. Findings are merged into one review. Shipped: `secrets-detection` and `dependency-audit` (security, `sonnet_55` `medium`), `rls-isolation-reviewer` (security, type default) and `design-drift` (code, type default). Frontmatter:
+- `skills/<name>/SKILL.md`: each skill is its own *pass* (its own `claude -p` run) on top of the **base pass**, which always runs. Findings are merged into one review. Shipped: `secrets-detection` and `dependency-audit` (security, `sonnet_56` `medium`), `rls-isolation-reviewer` (security, type default) and `design-drift` (code, type default). Frontmatter:
 
 ```yaml
 ---
 name: sql-injection
 description: Targeted check for SQL injection
 types: [security]          # code and/or security
-model: sonnet_55           # optional, alias from AGENTS.md
+model: sonnet_56           # optional, alias from AGENTS.md
 effort: high               # optional
 fallback: { model: opus_56, effort: high }   # optional
 paths: ["**/*.sql", "**/migrations/**"]      # optional: the skill only runs if the diff contains such a file
@@ -81,7 +81,7 @@ Add `deploy/Caddyfile.snippet` to the Caddyfile on the NAS (`/volume1/docker/rev
 - Logs contain no tokens or payloads.
 
 ## Development
-`npm test` (vitest, CLI mocked), `npm run typecheck`. Real-run smoke test: set up a test PR and use `@sentinel code review sonnet_55 low`.
+`npm test` (vitest, CLI mocked), `npm run typecheck`. Real-run smoke test: set up a test PR and use `@sentinel code review sonnet_56 low`.
 
 ## Assumptions and choices to confirm
 See `docs/plan.md`.

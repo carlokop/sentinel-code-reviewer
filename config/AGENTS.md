@@ -1,5 +1,5 @@
 ---
-# Model aliases: these are the only names a command may use (e.g. "@sentinel code review sonnet_55 high").
+# Model aliases: these are the only names a command may use (e.g. "@sentinel code review sonnet_56 high").
 models:
   opus_56: claude-opus-5-6
   opus_55: claude-opus-5-5

@@ -51,8 +51,8 @@ describe("shipped skills", () => {
   it("loads all four with the intended type, model and effort", () => {
     expect(Object.keys(byName).sort()).toEqual(["dependency-audit", "design-drift", "rls-isolation-reviewer", "secrets-detection"]);
     const sonnetFallback = { model: "claude-opus-5-6", effort: "medium" };
-    expect(byName["secrets-detection"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
-    expect(byName["dependency-audit"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-5", effort: "medium", fallback: sonnetFallback });
+    expect(byName["secrets-detection"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-6", effort: "medium", fallback: sonnetFallback });
+    expect(byName["dependency-audit"]).toMatchObject({ types: ["code", "security"], model: "claude-sonnet-5-6", effort: "medium", fallback: sonnetFallback });
     expect(byName["rls-isolation-reviewer"]).toMatchObject({ types: ["security"] });
     expect(byName["rls-isolation-reviewer"]!.model).toBeUndefined(); // inherits the security default
     expect(byName["design-drift"]).toMatchObject({ types: ["code"] });
@@ -66,7 +66,7 @@ describe("shipped skills", () => {
   it("lets a pinned skill fall back to another model on a limit", () => {
     for (const n of ["secrets-detection", "dependency-audit"]) {
       const plan = planPass(real.types.code, byName[n]!, {});
-      expect(plan.primary.model).toBe("claude-sonnet-5-5");
+      expect(plan.primary.model).toBe("claude-sonnet-5-6");
       expect(plan.fallback).toEqual({ model: "claude-opus-5-6", effort: "medium" });
     }
   });

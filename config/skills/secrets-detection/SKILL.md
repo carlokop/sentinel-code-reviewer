@@ -2,7 +2,7 @@
 name: secrets-detection
 description: Finds exposed credentials and sensitive files in the review range, including intermediate commits.
 types: [code, security]
-model: sonnet_55
+model: sonnet_56
 effort: medium
 fallback: { model: opus_56, effort: medium }
 ---

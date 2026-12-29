@@ -45,7 +45,7 @@ const probe = [
 
 const out = await runClaude(
   { bin: process.env.CLAUDE_BIN ?? "claude", oauthToken: token, homeDir: join(dir, "home"), timeoutMs: 180_000 },
-  { model: process.env.ROOKTEST_MODEL ?? "claude-sonnet-5-5", effort: "low" },
+  { model: process.env.ROOKTEST_MODEL ?? "claude-sonnet-5-6", effort: "low" },
   ws, "You are Sentinel, a reviewer. You work read-only.", probe,
 );
 void OUTPUT_SCHEMA;

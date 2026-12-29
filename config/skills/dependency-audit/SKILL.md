@@ -2,7 +2,7 @@
 name: dependency-audit
 description: Assesses changed dependencies for origin, install scripts and reachability.
 types: [code, security]
-model: sonnet_55
+model: sonnet_56
 effort: medium
 fallback: { model: opus_56, effort: medium }
 paths:
